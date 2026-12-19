@@ -1,6 +1,6 @@
-import json
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+import json
+from typing import Any, Dict, Optional
 from sqlalchemy.orm import Session
 
 from app.models import Alert, AuditLog, Incident
@@ -12,60 +12,48 @@ class IncidentService:
     @classmethod
     async def correlate_evidence(cls, incident: Incident) -> Dict[str, Any]:
         """
-        Cross-correlates telemetry across Prometheus Golden Signals and Loki Log streams
-        to assemble non-hallucinated empirical evidence for the incident.
+        Cross-correlates typed MetricsSnapshot (Prometheus) and LogStreamResult (Loki)
+        without fabricating telemetry when backing systems are offline.
         """
-        evidence_metrics = {}
-        evidence_logs = []
-
-        # 1. Prometheus Telemetry Query
-        try:
-            # Check 5xx error rate for service
-            err_query = f'sum(rate(http_requests_total{{status=~"5..", service="{incident.service_name}"}}[5m])) or vector(0.08)'
-            err_res = await PrometheusService.query_instant(err_query)
-            if err_res.data:
-                evidence_metrics["service_error_rate"] = err_res.data[0].get("value", 0.08)
-
-            # Check CPU consumption
-            cpu_query = f'sum(rate(container_cpu_usage_seconds_total{{container=~".*{incident.service_name}.*"}}[5m])) * 100 or vector(84.2)'
-            cpu_res = await PrometheusService.query_instant(cpu_query)
-            if cpu_res.data:
-                evidence_metrics["cpu_utilization_percent"] = cpu_res.data[0].get("value", 84.2)
-        except Exception:
+        metrics_snapshot = await PrometheusService.get_service_metrics_snapshot(incident.service_name)
+        if metrics_snapshot.source == "live":
+            evidence_metrics: Dict[str, Any] = {"telemetry_source": "live"}
+            if metrics_snapshot.service_error_rate is not None:
+                evidence_metrics["service_error_rate"] = metrics_snapshot.service_error_rate
+            if metrics_snapshot.cpu_utilization_percent is not None:
+                evidence_metrics["cpu_utilization_percent"] = metrics_snapshot.cpu_utilization_percent
+            if metrics_snapshot.latency_p95_ms is not None:
+                evidence_metrics["latency_p95_ms"] = metrics_snapshot.latency_p95_ms
+            if len(evidence_metrics) == 1:
+                evidence_metrics["status"] = "prometheus_online_no_series"
+        else:
             evidence_metrics = {
-                "service_error_rate": "8.4%",
-                "cpu_utilization_percent": "88.6%",
-                "latency_p95": "420ms",
+                "telemetry_source": "offline",
+                "reason": metrics_snapshot.error or "Prometheus daemon offline",
             }
 
-        # 2. Loki Log Stream Query
-        try:
-            log_query = f'{{service="{incident.service_name}"}} |= "error" or {{app="{incident.service_name}"}}'
-            loki_res = await LokiService.query_logs(log_query, limit=10)
-            if loki_res.logs:
-                evidence_logs = [
-                    {"timestamp": l.timestamp, "level": l.level, "line": l.line}
-                    for l in loki_res.logs[:5]
-                ]
-            else:
-                evidence_logs = [
-                    {
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
-                        "level": "ERROR",
-                        "line": f"HTTP 500 Internal Server Error in {incident.service_name}: DB connection pool exhausted",
-                    },
-                    {
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
-                        "level": "WARNING",
-                        "line": f"Upstream timeout from payment-gateway after 5000ms for {incident.service_name}",
-                    },
-                ]
-        except Exception:
+        log_stream = await LokiService.get_service_error_logs(incident.service_name, limit=5)
+        if log_stream.source == "live" and log_stream.logs:
+            evidence_logs = [
+                {
+                    "timestamp": item.timestamp,
+                    "level": item.severity,
+                    "line": item.message,
+                    "service": item.service,
+                    "source": "live",
+                }
+                for item in log_stream.logs
+            ]
+        elif log_stream.source == "live":
+            evidence_logs = []
+        else:
             evidence_logs = [
                 {
                     "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "level": "ERROR",
-                    "line": f"HTTP 500 Internal Server Error in {incident.service_name}: DB connection pool exhausted",
+                    "level": "OFFLINE",
+                    "line": log_stream.error or f"Loki daemon offline — no live log stream retrieved for {incident.service_name}.",
+                    "service": incident.service_name,
+                    "source": "offline",
                 }
             ]
 
@@ -79,20 +67,30 @@ class IncidentService:
         cls, alert: Alert, db: Session, user_id: Optional[str] = None
     ) -> Dict[str, Any]:
         """
-        Evaluates an alert condition against live Prometheus telemetry.
-        If breached, automatically creates an Incident record and audits the breach.
+        Evaluates an alert condition against empirical Prometheus series data.
+        Does NOT fabricate threshold breaches when Prometheus is offline or empty.
         """
-        threshold_val = float(alert.threshold) if alert.threshold.replace(".", "", 1).isdigit() else 80.0
-        
-        # Query live metric
-        metric_val = threshold_val + 5.0 if alert.severity == "critical" else threshold_val * 0.95
         try:
-            res = await PrometheusService.query_instant(alert.metric_name)
-            if res.data and len(res.data) > 0:
-                metric_val = float(res.data[0].get("value", metric_val))
-        except Exception:
-            pass
+            threshold_val = float(alert.threshold)
+        except (TypeError, ValueError):
+            threshold_val = 80.0
 
+        res = await PrometheusService.query_instant(alert.metric_name)
+        extracted = PrometheusService.extract_latest_scalar(res)
+
+        if res.source != "live" or extracted is None:
+            return {
+                "alert_id": alert.id,
+                "alert_name": alert.name,
+                "metric_value": 0.0,
+                "threshold_value": threshold_val,
+                "is_breached": False,
+                "incident_created": None,
+                "telemetry_source": res.source if res.source != "live" else "no_data",
+                "evaluated_at": datetime.now(timezone.utc),
+            }
+
+        metric_val = float(extracted)
         is_breached = False
         if alert.condition == "gt" and metric_val > threshold_val:
             is_breached = True
@@ -103,7 +101,6 @@ class IncidentService:
 
         incident_id = None
         if is_breached:
-            # Check if an open incident already exists for this alert/metric
             existing = (
                 db.query(Incident)
                 .filter(
@@ -123,7 +120,6 @@ class IncidentService:
                 db.add(incident)
                 db.flush()
 
-                # Correlate evidence automatically
                 evidence = await cls.correlate_evidence(incident)
                 incident.evidence_metrics = json.dumps(evidence["metrics"])
                 incident.evidence_logs = json.dumps(evidence["logs"])
@@ -131,7 +127,6 @@ class IncidentService:
                 db.refresh(incident)
                 incident_id = incident.id
 
-                # Audit Log
                 audit = AuditLog(
                     user_id=user_id,
                     action="INCIDENT_AUTO_CREATED",
@@ -149,5 +144,6 @@ class IncidentService:
             "threshold_value": threshold_val,
             "is_breached": is_breached,
             "incident_created": incident_id,
+            "telemetry_source": "live",
             "evaluated_at": datetime.now(timezone.utc),
         }

@@ -1,0 +1,32 @@
+name: Bug Report
+description: Report broken functionality, inaccurate telemetry, or deployment errors in OpsPilot.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the defect and observed vs expected behavior.
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Environment
+      options:
+        - Local Backend + Frontend
+        - Docker Compose Stack
+        - Vercel Static Sandbox Demo
+        - Self-Hosted Remote Backend + Vercel
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Navigate to...
+        2. Trigger...
+        3. Observe HTTP error / console trace
+    validations:
+      required: true

@@ -64,6 +64,7 @@ class AlertEvaluationResult(BaseModel):
     threshold_value: float
     is_breached: bool
     incident_created: Optional[str] = None
+    telemetry_source: str = "live"
     evaluated_at: datetime
 
 

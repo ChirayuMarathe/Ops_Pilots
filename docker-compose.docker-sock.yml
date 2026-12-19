@@ -1,0 +1,9 @@
+# Optional opt-in Docker Compose override to expose host Docker containers to OpsPilot.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.docker-sock.yml up -d
+# Note: Adjust group_add to your host docker GID if needed (stat -c '%g' /var/run/docker.sock).
+services:
+  backend:
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      DOCKER_HOST_URL: unix:///var/run/docker.sock

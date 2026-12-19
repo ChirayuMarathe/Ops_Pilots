@@ -119,3 +119,64 @@ def test_terraform_lifecycle_plan_approve_apply(mock_run, client):
     assert "plan" in actions
     assert "init" in actions
 
+
+@patch("app.services.terraform_service.TerraformService._run_tf_command")
+def test_terraform_plan_out_artifact_and_drift_invalidation(mock_run, client):
+    import os
+    from app.services.terraform_service import TerraformService
+
+    token = get_auth_token(client, username="plan_lock_user", email="planlock@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    ws = client.post(
+        "/api/v1/terraform/workspaces",
+        json={
+            "name": "Plan Lock Stack",
+            "slug": "plan-lock-stack",
+            "description": "Tests -out=tfplan artifact locking",
+            "main_tf": 'resource "null_resource" "v1" {}\n',
+            "requires_approval": True,
+        },
+        headers=headers,
+    ).json()
+    ws_id = ws["id"]
+
+    plan_path = TerraformService._plan_file_path(ws_id)
+
+    def side_effect(target_ws_id, args, timeout=120):
+        if args[0] == "plan":
+            assert "-out=tfplan" in args
+            with open(plan_path, "wb") as f:
+                f.write(b"fake-tfplan-binary")
+            return (0, "Plan: 1 to add, 0 to change, 0 to destroy.", 1)
+        if args[0] == "apply":
+            assert "tfplan" in args
+            return (0, "Apply complete! Resources: 1 added, 0 changed, 0 destroyed.", 1)
+        return (0, "ok", 1)
+
+    mock_run.side_effect = side_effect
+
+    # Generate plan -> tfplan binary exists on disk
+    p_resp = client.post(f"/api/v1/terraform/workspaces/{ws_id}/plan", headers=headers)
+    assert p_resp.status_code == 200
+    assert os.path.exists(plan_path)
+
+    # Approve and verify edit invalidates both approval and stale tfplan artifact
+    client.post(f"/api/v1/terraform/workspaces/{ws_id}/approve", headers=headers)
+    edit_resp = client.put(
+        f"/api/v1/terraform/workspaces/{ws_id}",
+        json={"main_tf": 'resource "null_resource" "v2" {}\n'},
+        headers=headers,
+    )
+    assert edit_resp.status_code == 200
+    assert edit_resp.json()["is_approved"] is False
+    assert not os.path.exists(plan_path)
+
+    # Re-plan -> approve -> apply locked to tfplan -> tfplan cleaned up after apply
+    assert client.post(f"/api/v1/terraform/workspaces/{ws_id}/plan", headers=headers).status_code == 200
+    assert client.post(f"/api/v1/terraform/workspaces/{ws_id}/approve", headers=headers).status_code == 200
+    apply_resp = client.post(f"/api/v1/terraform/workspaces/{ws_id}/apply", headers=headers)
+    assert apply_resp.status_code == 200
+    assert apply_resp.json()["status"] == "success"
+    assert not os.path.exists(plan_path)
+

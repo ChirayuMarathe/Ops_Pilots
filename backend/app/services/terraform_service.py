@@ -29,7 +29,23 @@ class TerraformService:
         if variables_tf:
             with open(os.path.join(workspace_dir, "variables.tf"), "w", encoding="utf-8") as f:
                 f.write(variables_tf)
+
+        # Invalidate any saved binary plan whenever configuration changes
+        cls._remove_plan_file(workspace_id)
         return workspace_dir
+
+    @classmethod
+    def _plan_file_path(cls, workspace_id: str) -> str:
+        return os.path.join(cls.get_workspace_dir(workspace_id), "tfplan")
+
+    @classmethod
+    def _remove_plan_file(cls, workspace_id: str) -> None:
+        plan_path = cls._plan_file_path(workspace_id)
+        if os.path.exists(plan_path):
+            try:
+                os.remove(plan_path)
+            except OSError:
+                pass
 
     @classmethod
     def delete_workspace_files(cls, workspace_id: str):
@@ -93,7 +109,10 @@ class TerraformService:
 
     @classmethod
     def plan(cls, workspace_id: str) -> TerraformPlanResponse:
-        code, out, dur = cls._run_tf_command(workspace_id, ["plan", "-no-color"])
+        cls._remove_plan_file(workspace_id)
+        code, out, dur = cls._run_tf_command(
+            workspace_id, ["plan", "-out=tfplan", "-no-color"]
+        )
 
         # Parse changes: Plan: X to add, Y to change, Z to destroy.
         to_add, to_change, to_destroy = 0, 0, 0
@@ -119,7 +138,13 @@ class TerraformService:
 
     @classmethod
     def apply(cls, workspace_id: str) -> TerraformActionResponse:
-        code, out, dur = cls._run_tf_command(workspace_id, ["apply", "-auto-approve", "-no-color"])
+        plan_path = cls._plan_file_path(workspace_id)
+        if os.path.exists(plan_path):
+            args = ["apply", "-auto-approve", "-no-color", "tfplan"]
+        else:
+            args = ["apply", "-auto-approve", "-no-color"]
+        code, out, dur = cls._run_tf_command(workspace_id, args)
+        cls._remove_plan_file(workspace_id)
         return TerraformActionResponse(
             workspace_id=workspace_id,
             action="apply",

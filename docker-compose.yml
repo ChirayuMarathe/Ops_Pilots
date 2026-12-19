@@ -1,3 +1,5 @@
+# Full OpsPilot stack. For host Docker inspection, opt in with:
+#   docker compose -f docker-compose.yml -f docker-compose.docker-sock.yml up -d --build
 version: '3.8'
 
 services:
@@ -31,7 +33,9 @@ services:
       ENVIRONMENT: development
       DATABASE_URL: postgresql://opspilot:opspilot_secret@db:5432/opspilot_db
       SECRET_KEY: ${SECRET_KEY:-opspilot-super-secure-production-ready-jwt-secret-key-2026}
+      VAULT_ENCRYPTION_KEY: ${VAULT_ENCRYPTION_KEY:-}
       CORS_ORIGINS: "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173"
+      CORS_ORIGIN_REGEX: ${CORS_ORIGIN_REGEX:-^https://[a-zA-Z0-9-]+\.vercel\.app$}
       PROMETHEUS_URL: ${PROMETHEUS_URL:-http://prometheus:9090}
       LOKI_URL: ${LOKI_URL:-http://loki:3100}
       GRAFANA_URL: ${GRAFANA_URL:-http://localhost:3001}
@@ -47,6 +51,10 @@ services:
     image: prom/prometheus:v2.54.1
     container_name: opspilot-prometheus
     restart: unless-stopped
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
     ports:
       - "9090:9090"
     networks:

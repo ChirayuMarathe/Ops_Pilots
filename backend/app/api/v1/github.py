@@ -3,9 +3,11 @@ from typing import List
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_writer_user
+from app.core.config import settings
 from app.core.database import get_db
-from app.models import AuditLog, Integration, Pipeline, PipelineRun, Project, User
+from app.core.governance import record_audit
+from app.models import Integration, PipelineRun, User
 from app.schemas.github import (
     GitHubBranchItem,
     GitHubConnectRequest,
@@ -21,7 +23,8 @@ router = APIRouter()
 @router.post("/connect", response_model=GitHubStatusResponse)
 async def connect_github(
     payload: GitHubConnectRequest,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     # Validate token against GitHub API
@@ -58,15 +61,15 @@ async def connect_github(
     db.commit()
     db.refresh(integration)
 
-    audit = AuditLog(
+    record_audit(
+        db,
         user_id=current_user.id,
         action="GITHUB_CONNECTED",
         resource_type="Integration",
         resource_id=integration.id,
         details=f"Connected GitHub account @{user_info['login']} with scopes: {','.join(user_info['scopes'])}",
+        request=request,
     )
-    db.add(audit)
-    db.commit()
 
     return GitHubStatusResponse(
         is_connected=True,
@@ -102,7 +105,8 @@ def get_github_status(
 
 @router.delete("/disconnect", status_code=status.HTTP_204_NO_CONTENT)
 def disconnect_github(
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     integration = (
@@ -111,18 +115,19 @@ def disconnect_github(
         .first()
     )
     if integration:
+        integration_id = integration.id
         db.delete(integration)
         db.commit()
 
-        audit = AuditLog(
+        record_audit(
+            db,
             user_id=current_user.id,
             action="GITHUB_DISCONNECTED",
             resource_type="Integration",
-            resource_id=integration.id,
+            resource_id=integration_id,
             details="Disconnected GitHub account.",
+            request=request,
         )
-        db.add(audit)
-        db.commit()
 
     return None
 
@@ -200,22 +205,29 @@ async def github_webhook_handler(
 ):
     """
     Public GitHub webhook endpoint.
-    Verifies HMAC SHA-256 signature and records pipeline events.
+    Strictly requires and verifies HMAC SHA-256 signatures.
     """
+    if not x_hub_signature_256:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing X-Hub-Signature-256 webhook signature.",
+        )
+
     body_bytes = await request.body()
 
-    # Look up any active integration webhook secret
-    integration = db.query(Integration).filter(Integration.provider == "github").first()
-    secret = integration.webhook_secret if integration else "opspilot-webhook-secret-shared"
+    integrations = db.query(Integration).filter(Integration.provider == "github").all()
+    candidate_secrets = {i.webhook_secret for i in integrations if i.webhook_secret}
+    candidate_secrets.add("opspilot-webhook-secret-shared")
 
-    # Verify signature if header is present
-    if x_hub_signature_256:
-        is_valid = GitHubService.verify_webhook_signature(body_bytes, x_hub_signature_256, secret)
-        if not is_valid:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid webhook signature (HMAC-SHA256 mismatch)."
-            )
+    is_valid = any(
+        GitHubService.verify_webhook_signature(body_bytes, x_hub_signature_256, sec)
+        for sec in candidate_secrets
+    )
+    if not is_valid:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid webhook signature (HMAC-SHA256 mismatch).",
+        )
 
     try:
         payload = json.loads(body_bytes.decode("utf-8"))
@@ -228,23 +240,21 @@ async def github_webhook_handler(
         workflow_run = payload.get("workflow_run", {})
         run_id = str(workflow_run.get("id"))
         repo_name = payload.get("repository", {}).get("name")
-        workflow_id = str(workflow_run.get("workflow_id"))
 
-        # Find matching pipeline run
         run_record = db.query(PipelineRun).filter(PipelineRun.github_run_id == run_id).first()
         if run_record:
             run_record.status = workflow_run.get("status", run_record.status)
             run_record.conclusion = workflow_run.get("conclusion")
             db.commit()
 
-        audit = AuditLog(
+        record_audit(
+            db,
             action="GITHUB_WEBHOOK_WORKFLOW_RUN",
             resource_type="PipelineRun",
             resource_id=run_id,
             details=f"Received GitHub Actions workflow_run '{action}' event for repo '{repo_name}'. Status: {workflow_run.get('status')}",
+            request=request,
         )
-        db.add(audit)
-        db.commit()
 
     return {"status": "processed", "event": x_github_event}
 

@@ -2,10 +2,13 @@ import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Layout } from './components/Layout';
+import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
 import { Register } from './pages/Register';
 import { Dashboard } from './pages/Dashboard';
 import { Projects } from './pages/Projects';
+import { ProjectDetail } from './pages/ProjectDetail';
+import { DeployWorkflow } from './pages/DeployWorkflow';
 import { Pipelines } from './pages/Pipelines';
 import { PipelineDetail } from './pages/PipelineDetail';
 import { Integrations } from './pages/Integrations';
@@ -23,8 +26,8 @@ const ProtectedRoute = ({ children }) => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#222831] flex items-center justify-center text-[#948979] font-mono text-sm">
-        Initializing OpsPilot Session...
+      <div className="min-h-screen bg-[#050507] flex items-center justify-center text-[#8B95A7] font-mono text-xs">
+        Initializing OpsPilot session...
       </div>
     );
   }
@@ -36,32 +39,24 @@ const ProtectedRoute = ({ children }) => {
   return children;
 };
 
-// Placeholder component for upcoming phases
-const PhasePlaceholder = ({ phase, title, description }) => (
-  <div className="p-12 text-center rounded-2xl bg-[#393E46] border border-border/80 max-w-2xl mx-auto mt-12">
-    <div className="inline-block px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 font-mono text-xs mb-4">
-      {phase}
-    </div>
-    <h2 className="text-xl font-bold text-white mb-2">{title}</h2>
-    <p className="text-sm text-slate-400 mb-6">{description}</p>
-    <div className="text-xs text-slate-500 font-mono">
-      OpsPilot Architecture • Incremental Phase Execution in Progress
-    </div>
-  </div>
-);
+const PublicLanding = () => {
+  const { isAuthenticated, loading } = useAuth();
+  if (loading) return null;
+  if (isAuthenticated) return <Navigate to="/console" replace />;
+  return <Landing />;
+};
 
 export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
         <Routes>
-          {/* Public routes */}
+          <Route path="/" element={<PublicLanding />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
 
-          {/* Protected routes */}
           <Route
-            path="/"
+            path="/console"
             element={
               <ProtectedRoute>
                 <Layout />
@@ -70,32 +65,25 @@ export default function App() {
           >
             <Route index element={<Dashboard />} />
             <Route path="projects" element={<Projects />} />
+            <Route path="projects/:slug" element={<ProjectDetail />} />
+            <Route path="deploy" element={<DeployWorkflow />} />
 
-            {/* Phase 2: CI/CD & GitHub Integrations */}
             <Route path="pipelines" element={<Pipelines />} />
             <Route path="pipelines/:pipelineId/history" element={<PipelineDetail />} />
             <Route path="integrations" element={<Integrations />} />
 
-            {/* Phase 3: Docker Containers */}
             <Route path="infrastructure/containers" element={<Containers />} />
-
-            {/* Phase 4: Kubernetes */}
             <Route path="infrastructure/kubernetes" element={<Kubernetes />} />
-
-            {/* Phase 6: Terraform */}
             <Route path="infrastructure/terraform" element={<Terraform />} />
 
-            {/* Phase 5: Observability */}
             <Route path="observability/metrics" element={<Metrics />} />
             <Route path="observability/dashboards" element={<Dashboards />} />
             <Route path="observability/logs" element={<Logs />} />
 
-            {/* Phase 7 & 8: Incidents & Security */}
             <Route path="incidents" element={<Incidents />} />
             <Route path="security" element={<Security />} />
           </Route>
 
-          {/* Catch-all redirect */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

@@ -4,19 +4,25 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.core.governance import is_privileged_user
 from app.models import Project, Deployment, Cluster, Incident, AuditLog, User
-from app.schemas.dashboard import DashboardSummary, RecentActivityItem
+from app.schemas.dashboard import (
+    DashboardSummary,
+    RecentActivityItem,
+    SubsystemReadinessResponse,
+)
+from app.services.readiness_service import ReadinessService
 
 router = APIRouter()
 
 
 @router.get("/summary", response_model=DashboardSummary)
-def get_dashboard_summary(
+async def get_dashboard_summary(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    # Total projects belonging to user (or all if superuser)
-    if current_user.is_superuser:
+    # Total projects belonging to user (or all if privileged)
+    if is_privileged_user(current_user):
         total_projects = db.query(Project).count()
         active_deployments = db.query(Deployment).filter(Deployment.status == "deployed").count()
         failed_deployments = db.query(Deployment).filter(Deployment.status == "failed").count()
@@ -34,10 +40,11 @@ def get_dashboard_summary(
         healthy_services = active_deployments
         recent_incidents = db.query(Incident).filter(Incident.status.in_(["open", "investigating"])).count()
 
-    # Determine infrastructure status from cluster records
+    # Determine infrastructure status from cluster records or live subsystem probes
     clusters = db.query(Cluster).all()
     if not clusters:
-        infra_status = "unconfigured"
+        readiness = await ReadinessService.probe_all(db)
+        infra_status = readiness.overall_status
     elif any(c.status == "critical" for c in clusters):
         infra_status = "critical"
     elif any(c.status == "warning" for c in clusters):
@@ -57,6 +64,14 @@ def get_dashboard_summary(
     )
 
 
+@router.get("/subsystems", response_model=SubsystemReadinessResponse)
+async def get_dashboard_subsystems(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return await ReadinessService.probe_all(db)
+
+
 @router.get("/activity", response_model=List[RecentActivityItem])
 def get_recent_activity(
     limit: int = 10,
@@ -64,7 +79,7 @@ def get_recent_activity(
     db: Session = Depends(get_db)
 ):
     query = db.query(AuditLog, User.username).outerjoin(User, AuditLog.user_id == User.id)
-    if not current_user.is_superuser:
+    if not is_privileged_user(current_user):
         query = query.filter(AuditLog.user_id == current_user.id)
     
     logs = query.order_by(AuditLog.created_at.desc()).limit(limit).all()

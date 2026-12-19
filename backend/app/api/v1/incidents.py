@@ -1,12 +1,13 @@
 import json
 from datetime import datetime, timezone
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_writer_user
 from app.core.database import get_db
-from app.models import Alert, AuditLog, Incident, User
+from app.core.governance import record_audit
+from app.models import Alert, Incident, User
 from app.schemas.incident import (
     AlertCreate,
     AlertEvaluationResult,
@@ -45,7 +46,7 @@ def get_incident_summary(
         if inc.resolved_at and inc.detected_at:
             dur = (inc.resolved_at - inc.detected_at).total_seconds() / 60.0
             total_duration += max(dur, 1.0)
-    mttr = round(total_duration / len(resolved_incidents), 1) if resolved_incidents else 14.5
+    mttr = round(total_duration / len(resolved_incidents), 1) if resolved_incidents else 0.0
 
     recent = db.query(Incident).order_by(Incident.detected_at.desc()).limit(10).all()
 
@@ -80,7 +81,8 @@ def list_incidents(
 @router.post("", response_model=IncidentResponse, status_code=status.HTTP_201_CREATED)
 async def create_incident(
     payload: IncidentCreate,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     incident = Incident(
@@ -102,15 +104,15 @@ async def create_incident(
     db.commit()
     db.refresh(incident)
 
-    audit = AuditLog(
+    record_audit(
+        db,
         user_id=current_user.id,
         action="INCIDENT_CREATED",
         resource_type="Incident",
         resource_id=incident.id,
         details=f"Incident '{incident.title}' declared with {incident.severity} severity by {current_user.username}.",
+        request=request,
     )
-    db.add(audit)
-    db.commit()
 
     return incident
 
@@ -131,7 +133,8 @@ def get_incident(
 def update_incident(
     id: str,
     payload: IncidentUpdate,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     incident = db.query(Incident).filter(Incident.id == id).first()
@@ -159,15 +162,15 @@ def update_incident(
     db.commit()
     db.refresh(incident)
 
-    audit = AuditLog(
+    record_audit(
+        db,
         user_id=current_user.id,
         action="INCIDENT_UPDATED",
         resource_type="Incident",
         resource_id=incident.id,
         details=f"Incident status updated to '{incident.status}' by {current_user.username}.",
+        request=request,
     )
-    db.add(audit)
-    db.commit()
 
     return incident
 
@@ -175,7 +178,8 @@ def update_incident(
 @router.post("/{id}/correlate", response_model=IncidentResponse)
 async def re_correlate_incident(
     id: str,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     incident = db.query(Incident).filter(Incident.id == id).first()
@@ -187,6 +191,15 @@ async def re_correlate_incident(
     incident.evidence_logs = json.dumps(evidence["logs"])
     db.commit()
     db.refresh(incident)
+    record_audit(
+        db,
+        user_id=current_user.id,
+        action="INCIDENT_CORRELATED",
+        resource_type="Incident",
+        resource_id=incident.id,
+        details=f"Re-correlated telemetry evidence for incident '{incident.title}'.",
+        request=request,
+    )
     return incident
 
 
@@ -237,7 +250,8 @@ def list_alert_rules(
 @router.post("/alerts", response_model=AlertResponse, status_code=status.HTTP_201_CREATED)
 def create_alert_rule(
     payload: AlertCreate,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     alert = Alert(
@@ -252,13 +266,22 @@ def create_alert_rule(
     db.add(alert)
     db.commit()
     db.refresh(alert)
+    record_audit(
+        db,
+        user_id=current_user.id,
+        action="ALERT_RULE_CREATED",
+        resource_type="Alert",
+        resource_id=alert.id,
+        details=f"Alert rule '{alert.name}' created by {current_user.username}.",
+        request=request,
+    )
     return alert
 
 
 @router.post("/alerts/{id}/evaluate", response_model=AlertEvaluationResult)
 async def evaluate_alert(
     id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     alert = db.query(Alert).filter(Alert.id == id).first()

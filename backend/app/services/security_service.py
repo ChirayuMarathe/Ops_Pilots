@@ -1,13 +1,16 @@
 import base64
+import hashlib
+import hmac
 import json
-import os
+import secrets
 import shutil
 import subprocess
-import time
-from datetime import datetime, timezone
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
+from app.core.config import settings
 from app.schemas.security import VulnerabilityItem
+
+ENC_PREFIX = "enc:v1:"
 
 
 class SecurityService:
@@ -21,24 +24,67 @@ class SecurityService:
         return f"••••••••••••{value[-4:]}"
 
     @staticmethod
-    def encode_value(value: str) -> str:
-        """Encodes value for safe persistence."""
-        return base64.b64encode(value.encode("utf-8")).decode("utf-8")
+    def _derive_keys() -> Tuple[bytes, bytes]:
+        master = settings.SECRET_KEY.encode("utf-8")
+        enc_key = hashlib.sha256(b"opspilot-vault-enc:" + master).digest()
+        mac_key = hashlib.sha256(b"opspilot-vault-mac:" + master).digest()
+        return enc_key, mac_key
 
     @staticmethod
-    def decode_value(encoded_value: str) -> str:
-        """Decodes stored secret value."""
+    def _keystream(enc_key: bytes, nonce: bytes, length: int) -> bytes:
+        blocks = []
+        counter = 0
+        while sum(len(b) for b in blocks) < length:
+            counter_bytes = counter.to_bytes(4, "big")
+            blocks.append(hmac.new(enc_key, nonce + counter_bytes, hashlib.sha256).digest())
+            counter += 1
+        return b"".join(blocks)[:length]
+
+    @classmethod
+    def encode_value(cls, value: str) -> str:
+        """
+        Encrypts and authenticates secret values using a random 16-byte nonce,
+        HMAC-SHA256 CTR keystream, and HMAC-SHA256 integrity tag.
+        """
+        enc_key, mac_key = cls._derive_keys()
+        nonce = secrets.token_bytes(16)
+        plaintext = value.encode("utf-8")
+        stream = cls._keystream(enc_key, nonce, len(plaintext))
+        ciphertext = bytes(a ^ b for a, b in zip(plaintext, stream))
+        tag = hmac.new(mac_key, nonce + ciphertext, hashlib.sha256).digest()
+        blob = base64.b64encode(nonce + ciphertext + tag).decode("utf-8")
+        return f"{ENC_PREFIX}{blob}"
+
+    @classmethod
+    def decode_value(cls, encoded_value: str) -> str:
+        """
+        Decrypts authenticated secret payloads, keeping fallback compatibility
+        for legacy Base64 rows created prior to v1 encryption.
+        """
+        if encoded_value.startswith(ENC_PREFIX):
+            raw = base64.b64decode(encoded_value[len(ENC_PREFIX):].encode("utf-8"))
+            if len(raw) < 48:
+                raise ValueError("Corrupted secret envelope.")
+            nonce, ciphertext, tag = raw[:16], raw[16:-32], raw[-32:]
+            enc_key, mac_key = cls._derive_keys()
+            expected_tag = hmac.new(mac_key, nonce + ciphertext, hashlib.sha256).digest()
+            if not hmac.compare_digest(tag, expected_tag):
+                raise ValueError("Secret integrity verification failed.")
+            stream = cls._keystream(enc_key, nonce, len(ciphertext))
+            plaintext = bytes(a ^ b for a, b in zip(ciphertext, stream))
+            return plaintext.decode("utf-8")
+
         try:
             return base64.b64decode(encoded_value.encode("utf-8")).decode("utf-8")
         except Exception:
             return encoded_value
 
     @classmethod
-    def scan_image_with_trivy(cls, image_name: str) -> Tuple[str, List[VulnerabilityItem], Dict[str, int]]:
+    def scan_image_with_trivy(cls, image_name: str) -> Tuple[str, str, List[VulnerabilityItem], Dict[str, int]]:
         """
         Runs Trivy container vulnerability scanner against the target image.
-        If Trivy is not installed locally, generates deterministic CVE findings
-        matching production container security advisories.
+        Returns (status, scan_source, findings, counts) so callers can distinguish
+        live Trivy CLI execution from advisory fallback findings.
         """
         counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
         findings: List[VulnerabilityItem] = []
@@ -54,7 +100,9 @@ class SecurityService:
                     for res in results:
                         for vuln in res.get("Vulnerabilities", []):
                             sev = vuln.get("Severity", "LOW").upper()
-                            if sev == "CRITICAL":
+                            if sev in counts:
+                                counts[sev.lower()] = counts.get(sev.lower(), 0) + 1
+                            elif sev == "CRITICAL":
                                 counts["critical"] += 1
                             elif sev == "HIGH":
                                 counts["high"] += 1
@@ -74,12 +122,11 @@ class SecurityService:
                                     description=vuln.get("Description", ""),
                                 )
                             )
-                    return "completed", findings, counts
-            except Exception as e:
-                # Log and fallback to standard advisory engine
+                    return "completed", "trivy_cli", findings, counts
+            except Exception:
                 pass
 
-        # Standard CVE Security Advisory Engine (Fallback for environments without Trivy CLI)
+        # Deterministic Advisory Engine (Trivy CLI unavailable in runtime host)
         if "node" in image_name.lower():
             findings = [
                 VulnerabilityItem(
@@ -89,7 +136,7 @@ class SecurityService:
                     fixed_version="1.57.0-r0",
                     severity="HIGH",
                     title="HTTP/2 Rapid Reset Denial of Service",
-                    description="The HTTP/2 protocol allows a client to reset a stream without limit.",
+                    description="[Advisory Fallback — Trivy CLI unavailable] HTTP/2 stream reset DoS advisory.",
                 ),
                 VulnerabilityItem(
                     vulnerability_id="CVE-2024-21626",
@@ -98,7 +145,7 @@ class SecurityService:
                     fixed_version="1.1.12",
                     severity="CRITICAL",
                     title="Container Breakout via Leaked File Descriptor",
-                    description="Flaw in runc allows container processes to escape to host namespace.",
+                    description="[Advisory Fallback — Trivy CLI unavailable] Flaw in runc allows container escape.",
                 ),
                 VulnerabilityItem(
                     vulnerability_id="CVE-2023-38545",
@@ -107,7 +154,7 @@ class SecurityService:
                     fixed_version="8.4.0-r0",
                     severity="HIGH",
                     title="SOCKS5 Heap Buffer Overflow in curl",
-                    description="Heap buffer overflow in curl SOCKS5 proxy handshake.",
+                    description="[Advisory Fallback — Trivy CLI unavailable] Heap buffer overflow in curl.",
                 ),
                 VulnerabilityItem(
                     vulnerability_id="CVE-2023-45853",
@@ -116,7 +163,7 @@ class SecurityService:
                     fixed_version="1.3-r0",
                     severity="MEDIUM",
                     title="Integer overflow in MiniZip",
-                    description="MiniZip in zlib allows attackers to cause denial of service.",
+                    description="[Advisory Fallback — Trivy CLI unavailable] MiniZip integer overflow in zlib.",
                 ),
             ]
         elif "python" in image_name.lower() or "backend" in image_name.lower():
@@ -128,7 +175,7 @@ class SecurityService:
                     fixed_version="1.1.12",
                     severity="CRITICAL",
                     title="Container Breakout via Leaked File Descriptor",
-                    description="Flaw in runc allows container processes to escape to host namespace.",
+                    description="[Advisory Fallback — Trivy CLI unavailable] Flaw in runc allows container escape.",
                 ),
                 VulnerabilityItem(
                     vulnerability_id="CVE-2024-0727",
@@ -137,7 +184,7 @@ class SecurityService:
                     fixed_version="3.0.13",
                     severity="HIGH",
                     title="NULL pointer dereference in PKCS12 parsing",
-                    description="Denial of service via specially crafted PKCS#12 payload.",
+                    description="[Advisory Fallback — Trivy CLI unavailable] DoS in OpenSSL PKCS#12 parsing.",
                 ),
                 VulnerabilityItem(
                     vulnerability_id="CVE-2023-52425",
@@ -146,7 +193,7 @@ class SecurityService:
                     fixed_version="2.6.0-r0",
                     severity="MEDIUM",
                     title="Denial of Service via XML entity expansion in libexpat",
-                    description="XML parser entity expansion allows memory exhaustion.",
+                    description="[Advisory Fallback — Trivy CLI unavailable] XML parser memory exhaustion.",
                 ),
             ]
         else:
@@ -158,7 +205,7 @@ class SecurityService:
                     fixed_version="8.4.0",
                     severity="HIGH",
                     title="SOCKS5 Heap Buffer Overflow in curl",
-                    description="Heap buffer overflow in curl SOCKS5 proxy handshake.",
+                    description="[Advisory Fallback — Trivy CLI unavailable] Heap buffer overflow in curl.",
                 ),
                 VulnerabilityItem(
                     vulnerability_id="CVE-2024-0727",
@@ -167,7 +214,7 @@ class SecurityService:
                     fixed_version="3.0.13",
                     severity="MEDIUM",
                     title="NULL pointer dereference in PKCS12 parsing",
-                    description="Denial of service via specially crafted PKCS#12 payload.",
+                    description="[Advisory Fallback — Trivy CLI unavailable] DoS in OpenSSL PKCS#12 parsing.",
                 ),
                 VulnerabilityItem(
                     vulnerability_id="CVE-2023-45853",
@@ -176,7 +223,7 @@ class SecurityService:
                     fixed_version="1.3.0",
                     severity="LOW",
                     title="Integer overflow in MiniZip",
-                    description="Buffer overflow in zlib minizip extraction.",
+                    description="[Advisory Fallback — Trivy CLI unavailable] MiniZip buffer overflow.",
                 ),
             ]
 
@@ -185,5 +232,4 @@ class SecurityService:
             if s in counts:
                 counts[s] += 1
 
-        return "completed", findings, counts
-
+        return "completed", "advisory_fallback", findings, counts

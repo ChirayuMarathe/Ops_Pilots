@@ -1,11 +1,12 @@
 from datetime import datetime, timezone
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_writer_user
 from app.core.database import get_db
-from app.models import AuditLog, Integration, Pipeline, PipelineRun, Project, User
+from app.core.governance import is_privileged_user, record_audit, require_owned
+from app.models import Integration, Pipeline, PipelineRun, Project, User
 from app.schemas.pipeline import (
     PipelineCreate,
     PipelineResponse,
@@ -23,11 +24,9 @@ def list_pipelines(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    query = (
-        db.query(Pipeline)
-        .join(Project, Pipeline.project_id == Project.id)
-        .filter(Project.owner_id == current_user.id)
-    )
+    query = db.query(Pipeline).join(Project, Pipeline.project_id == Project.id)
+    if not is_privileged_user(current_user):
+        query = query.filter(Project.owner_id == current_user.id)
     if project_id:
         query = query.filter(Pipeline.project_id == project_id)
 
@@ -37,14 +36,12 @@ def list_pipelines(
 @router.post("", response_model=PipelineResponse, status_code=status.HTTP_201_CREATED)
 def create_pipeline(
     pipeline_in: PipelineCreate,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     project = db.query(Project).filter(Project.id == pipeline_in.project_id).first()
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found.")
-    if project.owner_id != current_user.id and not current_user.is_superuser:
-        raise HTTPException(status_code=403, detail="Not authorized to manage this project.")
+    require_owned(project, project.owner_id if project else None, current_user, "Project")
 
     pipeline = Pipeline(
         project_id=pipeline_in.project_id,
@@ -58,15 +55,15 @@ def create_pipeline(
     db.commit()
     db.refresh(pipeline)
 
-    audit = AuditLog(
+    record_audit(
+        db,
         user_id=current_user.id,
         action="PIPELINE_CREATE",
         resource_type="Pipeline",
         resource_id=pipeline.id,
         details=f"Pipeline '{pipeline.name}' created for project '{project.name}'.",
+        request=request,
     )
-    db.add(audit)
-    db.commit()
 
     return pipeline
 
@@ -78,34 +75,29 @@ def get_pipeline(
     db: Session = Depends(get_db),
 ):
     pipeline = db.query(Pipeline).filter(Pipeline.id == pipeline_id).first()
-    if not pipeline:
-        raise HTTPException(status_code=404, detail="Pipeline not found.")
-    return pipeline
+    owner_id = pipeline.project.owner_id if pipeline and pipeline.project else None
+    return require_owned(pipeline, owner_id, current_user, "Pipeline")
 
 
 @router.post("/{pipeline_id}/trigger", response_model=PipelineRunResponse)
 async def trigger_pipeline(
     pipeline_id: str,
     trigger_in: PipelineTriggerRequest,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     pipeline = db.query(Pipeline).filter(Pipeline.id == pipeline_id).first()
-    if not pipeline:
-        raise HTTPException(status_code=404, detail="Pipeline not found.")
-
+    owner_id = pipeline.project.owner_id if pipeline and pipeline.project else None
+    require_owned(pipeline, owner_id, current_user, "Pipeline")
     project = pipeline.project
-    if project.owner_id != current_user.id and not current_user.is_superuser:
-        raise HTTPException(status_code=403, detail="Not authorized to trigger this pipeline.")
 
-    # Get GitHub integration
     integration = (
         db.query(Integration)
         .filter(Integration.user_id == current_user.id, Integration.provider == "github")
         .first()
     )
 
-    # Determine next run number
     last_run = (
         db.query(PipelineRun)
         .filter(PipelineRun.pipeline_id == pipeline.id)
@@ -114,18 +106,15 @@ async def trigger_pipeline(
     )
     next_run_number = (last_run.run_number + 1) if last_run else 1
 
-    # If GitHub repo and token are configured, trigger dispatch
-    github_triggered = False
     html_url = None
     if integration and project.repository_url:
         try:
-            # Parse owner/repo from https://github.com/owner/repo or owner/repo
             cleaned_url = project.repository_url.rstrip("/").replace(".git", "")
             parts = cleaned_url.split("/")
             if len(parts) >= 2:
                 owner, repo = parts[-2], parts[-1]
                 workflow_target = pipeline.workflow_id or pipeline.workflow_file
-                github_triggered = await GitHubService.trigger_workflow(
+                await GitHubService.trigger_workflow(
                     token=integration.access_token,
                     owner=owner,
                     repo=repo,
@@ -135,13 +124,11 @@ async def trigger_pipeline(
                 )
                 html_url = f"https://github.com/{owner}/{repo}/actions"
         except Exception as e:
-            # If GitHub API call fails, raise HTTPException
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Failed to dispatch GitHub Actions workflow: {str(e)}"
+                detail=f"Failed to dispatch GitHub Actions workflow: {str(e)}",
             )
 
-    # Initial mock/standard stage pipeline definition for IDP visualization
     initial_stages = [
         {"name": "Run Tests", "status": "in_progress", "conclusion": None, "steps": [
             {"name": "Checkout code", "status": "completed", "conclusion": "success"},
@@ -169,15 +156,15 @@ async def trigger_pipeline(
     db.commit()
     db.refresh(run)
 
-    audit = AuditLog(
+    record_audit(
+        db,
         user_id=current_user.id,
         action="PIPELINE_TRIGGER",
         resource_type="PipelineRun",
         resource_id=run.id,
         details=f"Pipeline '{pipeline.name}' run #{run.run_number} triggered on branch '{trigger_in.branch}' by {current_user.username}.",
+        request=request,
     )
-    db.add(audit)
-    db.commit()
 
     return run
 
@@ -189,16 +176,15 @@ def list_pipeline_runs(
     db: Session = Depends(get_db),
 ):
     pipeline = db.query(Pipeline).filter(Pipeline.id == pipeline_id).first()
-    if not pipeline:
-        raise HTTPException(status_code=404, detail="Pipeline not found.")
+    owner_id = pipeline.project.owner_id if pipeline and pipeline.project else None
+    require_owned(pipeline, owner_id, current_user, "Pipeline")
 
-    runs = (
+    return (
         db.query(PipelineRun)
         .filter(PipelineRun.pipeline_id == pipeline_id)
         .order_by(PipelineRun.run_number.desc())
         .all()
     )
-    return runs
 
 
 @router.get("/runs/{run_id}", response_model=PipelineRunResponse)
@@ -208,27 +194,26 @@ def get_pipeline_run(
     db: Session = Depends(get_db),
 ):
     run = db.query(PipelineRun).filter(PipelineRun.id == run_id).first()
-    if not run:
-        raise HTTPException(status_code=404, detail="Pipeline run not found.")
-    return run
+    owner_id = run.pipeline.project.owner_id if run and run.pipeline and run.pipeline.project else None
+    return require_owned(run, owner_id, current_user, "Pipeline run")
 
 
 @router.post("/runs/{run_id}/sync", response_model=PipelineRunResponse)
 async def sync_pipeline_run(
     run_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     run = db.query(PipelineRun).filter(PipelineRun.id == run_id).first()
-    if not run:
-        raise HTTPException(status_code=404, detail="Pipeline run not found.")
+    owner_id = run.pipeline.project.owner_id if run and run.pipeline and run.pipeline.project else None
+    require_owned(run, owner_id, current_user, "Pipeline run")
 
     pipeline = run.pipeline
     project = pipeline.project
 
     integration = (
         db.query(Integration)
-        .filter(Integration.user_id == current_user.id, Integration.provider == "github")
+        .filter(Integration.user_id == project.owner_id, Integration.provider == "github")
         .first()
     )
 
@@ -245,7 +230,6 @@ async def sync_pipeline_run(
             )
             if jobs:
                 run.stages_data = jobs
-                # If all jobs completed successfully, update run status
                 if all(j.get("status") == "completed" and j.get("conclusion") == "success" for j in jobs):
                     run.status = "completed"
                     run.conclusion = "success"
@@ -256,4 +240,3 @@ async def sync_pipeline_run(
                 db.refresh(run)
 
     return run
-

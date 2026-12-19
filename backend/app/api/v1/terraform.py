@@ -1,10 +1,11 @@
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_writer_user
 from app.core.database import get_db
-from app.models import AuditLog, TerraformRun, TerraformWorkspace, User
+from app.core.governance import is_privileged_user, record_audit, require_owned
+from app.models import TerraformRun, TerraformWorkspace, User
 from app.schemas.terraform import (
     TerraformActionResponse,
     TerraformPlanResponse,
@@ -25,7 +26,7 @@ def list_workspaces(
     db: Session = Depends(get_db),
 ):
     query = db.query(TerraformWorkspace)
-    if not current_user.is_superuser:
+    if not is_privileged_user(current_user):
         query = query.filter(TerraformWorkspace.owner_id == current_user.id)
     return query.all()
 
@@ -33,7 +34,8 @@ def list_workspaces(
 @router.post("/workspaces", response_model=WorkspaceResponse, status_code=status.HTTP_201_CREATED)
 def create_workspace(
     payload: WorkspaceCreate,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     existing = db.query(TerraformWorkspace).filter(TerraformWorkspace.slug == payload.slug).first()
@@ -58,15 +60,15 @@ def create_workspace(
     # Sync files to isolated directory
     TerraformService.sync_workspace_files(workspace.id, workspace.main_tf, workspace.variables_tf)
 
-    audit = AuditLog(
+    record_audit(
+        db,
         user_id=current_user.id,
         action="TERRAFORM_WORKSPACE_CREATE",
         resource_type="TerraformWorkspace",
         resource_id=workspace.id,
         details=f"Terraform workspace '{workspace.name}' created by {current_user.username}.",
+        request=request,
     )
-    db.add(audit)
-    db.commit()
 
     return workspace
 
@@ -78,21 +80,19 @@ def get_workspace(
     db: Session = Depends(get_db),
 ):
     workspace = db.query(TerraformWorkspace).filter(TerraformWorkspace.id == id).first()
-    if not workspace:
-        raise HTTPException(status_code=404, detail="Terraform workspace not found.")
-    return workspace
+    return require_owned(workspace, workspace.owner_id if workspace else None, current_user, "Terraform workspace")
 
 
 @router.put("/workspaces/{id}", response_model=WorkspaceResponse)
 def update_workspace(
     id: str,
     payload: WorkspaceUpdate,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     workspace = db.query(TerraformWorkspace).filter(TerraformWorkspace.id == id).first()
-    if not workspace:
-        raise HTTPException(status_code=404, detail="Terraform workspace not found.")
+    require_owned(workspace, workspace.owner_id if workspace else None, current_user, "Terraform workspace")
 
     if payload.name is not None:
         workspace.name = payload.name
@@ -111,45 +111,55 @@ def update_workspace(
     db.refresh(workspace)
 
     TerraformService.sync_workspace_files(workspace.id, workspace.main_tf, workspace.variables_tf)
+    record_audit(
+        db,
+        user_id=current_user.id,
+        action="TERRAFORM_WORKSPACE_UPDATE",
+        resource_type="TerraformWorkspace",
+        resource_id=workspace.id,
+        details=f"Terraform workspace '{workspace.name}' updated by {current_user.username}.",
+        request=request,
+    )
     return workspace
 
 
 @router.delete("/workspaces/{id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_workspace(
     id: str,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     workspace = db.query(TerraformWorkspace).filter(TerraformWorkspace.id == id).first()
-    if not workspace:
-        raise HTTPException(status_code=404, detail="Workspace not found.")
+    require_owned(workspace, workspace.owner_id if workspace else None, current_user, "Terraform workspace")
 
+    workspace_name = workspace.name
     db.delete(workspace)
     db.commit()
 
     TerraformService.delete_workspace_files(id)
 
-    audit = AuditLog(
+    record_audit(
+        db,
         user_id=current_user.id,
         action="TERRAFORM_WORKSPACE_DELETE",
         resource_type="TerraformWorkspace",
         resource_id=id,
-        details=f"Workspace '{workspace.name}' deleted.",
+        details=f"Workspace '{workspace_name}' deleted.",
+        request=request,
     )
-    db.add(audit)
-    db.commit()
     return None
 
 
 @router.post("/workspaces/{id}/init", response_model=TerraformActionResponse)
 def init_workspace(
     id: str,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     workspace = db.query(TerraformWorkspace).filter(TerraformWorkspace.id == id).first()
-    if not workspace:
-        raise HTTPException(status_code=404, detail="Workspace not found.")
+    require_owned(workspace, workspace.owner_id if workspace else None, current_user, "Terraform workspace")
 
     TerraformService.sync_workspace_files(workspace.id, workspace.main_tf, workspace.variables_tf)
     res = TerraformService.init(workspace.id)
@@ -167,7 +177,15 @@ def init_workspace(
         duration_seconds=res.duration_seconds,
     )
     db.add(run)
-    db.commit()
+    record_audit(
+        db,
+        user_id=current_user.id,
+        action="TERRAFORM_INIT",
+        resource_type="TerraformWorkspace",
+        resource_id=workspace.id,
+        details=f"Terraform init executed on '{workspace.name}'. Status: {res.status}.",
+        request=request,
+    )
 
     return res
 
@@ -175,12 +193,11 @@ def init_workspace(
 @router.post("/workspaces/{id}/validate", response_model=TerraformActionResponse)
 def validate_workspace(
     id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     workspace = db.query(TerraformWorkspace).filter(TerraformWorkspace.id == id).first()
-    if not workspace:
-        raise HTTPException(status_code=404, detail="Workspace not found.")
+    require_owned(workspace, workspace.owner_id if workspace else None, current_user, "Terraform workspace")
 
     res = TerraformService.validate(workspace.id)
 
@@ -202,12 +219,12 @@ def validate_workspace(
 @router.post("/workspaces/{id}/plan", response_model=TerraformPlanResponse)
 def plan_workspace(
     id: str,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     workspace = db.query(TerraformWorkspace).filter(TerraformWorkspace.id == id).first()
-    if not workspace:
-        raise HTTPException(status_code=404, detail="Workspace not found.")
+    require_owned(workspace, workspace.owner_id if workspace else None, current_user, "Terraform workspace")
 
     res = TerraformService.plan(workspace.id)
 
@@ -229,7 +246,15 @@ def plan_workspace(
         duration_seconds=0,
     )
     db.add(run)
-    db.commit()
+    record_audit(
+        db,
+        user_id=current_user.id,
+        action="TERRAFORM_PLAN",
+        resource_type="TerraformWorkspace",
+        resource_id=workspace.id,
+        details=f"Terraform plan on '{workspace.name}': +{res.resources_to_add}, ~{res.resources_to_change}, -{res.resources_to_destroy}.",
+        request=request,
+    )
 
     return res
 
@@ -237,12 +262,12 @@ def plan_workspace(
 @router.post("/workspaces/{id}/approve", response_model=WorkspaceResponse)
 def approve_plan(
     id: str,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     workspace = db.query(TerraformWorkspace).filter(TerraformWorkspace.id == id).first()
-    if not workspace:
-        raise HTTPException(status_code=404, detail="Workspace not found.")
+    require_owned(workspace, workspace.owner_id if workspace else None, current_user, "Terraform workspace")
 
     if workspace.status != "planned":
         raise HTTPException(
@@ -254,15 +279,15 @@ def approve_plan(
     db.commit()
     db.refresh(workspace)
 
-    audit = AuditLog(
+    record_audit(
+        db,
         user_id=current_user.id,
         action="TERRAFORM_PLAN_APPROVED",
         resource_type="TerraformWorkspace",
         resource_id=workspace.id,
         details=f"Plan approved by {current_user.username}: +{workspace.resources_to_add}, ~{workspace.resources_to_change}, -{workspace.resources_to_destroy}.",
+        request=request,
     )
-    db.add(audit)
-    db.commit()
 
     return workspace
 
@@ -270,12 +295,12 @@ def approve_plan(
 @router.post("/workspaces/{id}/apply", response_model=TerraformActionResponse)
 def apply_workspace(
     id: str,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     workspace = db.query(TerraformWorkspace).filter(TerraformWorkspace.id == id).first()
-    if not workspace:
-        raise HTTPException(status_code=404, detail="Workspace not found.")
+    require_owned(workspace, workspace.owner_id if workspace else None, current_user, "Terraform workspace")
 
     # Strict approval gate check
     if workspace.requires_approval and not workspace.is_approved:
@@ -300,15 +325,15 @@ def apply_workspace(
     )
     db.add(run)
 
-    audit = AuditLog(
+    record_audit(
+        db,
         user_id=current_user.id,
         action="TERRAFORM_APPLY",
         resource_type="TerraformWorkspace",
         resource_id=workspace.id,
         details=f"Terraform apply executed. Status: {res.status}. Duration: {res.duration_seconds}s.",
+        request=request,
     )
-    db.add(audit)
-    db.commit()
 
     return res
 
@@ -316,12 +341,18 @@ def apply_workspace(
 @router.post("/workspaces/{id}/destroy", response_model=TerraformActionResponse)
 def destroy_workspace(
     id: str,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     workspace = db.query(TerraformWorkspace).filter(TerraformWorkspace.id == id).first()
-    if not workspace:
-        raise HTTPException(status_code=404, detail="Workspace not found.")
+    require_owned(workspace, workspace.owner_id if workspace else None, current_user, "Terraform workspace")
+
+    if workspace.requires_approval and not workspace.is_approved:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Terraform destroy blocked: Plan approval is required before destroying infrastructure.",
+        )
 
     res = TerraformService.destroy(workspace.id)
     workspace.status = "destroyed" if res.status == "success" else "failed"
@@ -339,15 +370,15 @@ def destroy_workspace(
     )
     db.add(run)
 
-    audit = AuditLog(
+    record_audit(
+        db,
         user_id=current_user.id,
         action="TERRAFORM_DESTROY",
         resource_type="TerraformWorkspace",
         resource_id=workspace.id,
         details=f"Terraform destroy executed by {current_user.username}.",
+        request=request,
     )
-    db.add(audit)
-    db.commit()
 
     return res
 
@@ -358,6 +389,9 @@ def list_workspace_runs(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    workspace = db.query(TerraformWorkspace).filter(TerraformWorkspace.id == id).first()
+    require_owned(workspace, workspace.owner_id if workspace else None, current_user, "Terraform workspace")
+
     runs = (
         db.query(TerraformRun)
         .filter(TerraformRun.workspace_id == id)
@@ -374,5 +408,7 @@ def get_workspace_state(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    workspace = db.query(TerraformWorkspace).filter(TerraformWorkspace.id == id).first()
+    require_owned(workspace, workspace.owner_id if workspace else None, current_user, "Terraform workspace")
     return TerraformService.get_state_resources(id)
 

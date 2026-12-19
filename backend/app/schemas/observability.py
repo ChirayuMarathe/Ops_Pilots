@@ -16,6 +16,17 @@ class PrometheusQueryResult(BaseModel):
     query: str
     result_type: str
     series: List[MetricSeries] = []
+    source: str = "live"  # live, offline
+    error: Optional[str] = None
+
+
+class MetricsSnapshot(BaseModel):
+    service_name: str
+    source: str = "live"  # live, offline
+    service_error_rate: Optional[float] = None
+    cpu_utilization_percent: Optional[float] = None
+    latency_p95_ms: Optional[float] = None
+    error: Optional[str] = None
 
 
 class PrometheusQueryRequest(BaseModel):
@@ -58,6 +69,15 @@ class LokiQueryResponse(BaseModel):
     total_lines: int
     query: str
     logs: List[LokiLogItem] = []
+    source: str = "live"  # live, offline
+    error: Optional[str] = None
+
+
+class LogStreamResult(BaseModel):
+    service_name: str
+    source: str = "live"  # live, offline
+    logs: List[LokiLogItem] = []
+    error: Optional[str] = None
 
 
 class LokiStatusResponse(BaseModel):

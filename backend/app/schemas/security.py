@@ -35,6 +35,29 @@ class SecretRevealResponse(BaseModel):
     revealed_at: datetime
 
 
+class SecretEnvImportRequest(BaseModel):
+    raw_env: str = Field(..., min_length=1, description="Raw .env KEY=VALUE text")
+    environment: str = Field("production", pattern="^(production|staging|development)$")
+    provider: str = Field("local", pattern="^(local|aws_secrets_manager)$")
+    overwrite: bool = True
+
+
+class SecretEnvImportResponse(BaseModel):
+    environment: str
+    created_count: int
+    updated_count: int
+    skipped_count: int
+    imported_keys: List[str] = []
+
+
+class SecretEnvExportResponse(BaseModel):
+    environment: str
+    exported_count: int
+    content: str
+    exported_by: str
+    exported_at: datetime
+
+
 class VulnerabilityItem(BaseModel):
     vulnerability_id: str  # e.g., CVE-2024-21626
     pkg_name: str
@@ -53,6 +76,7 @@ class ScanResponse(BaseModel):
     id: str
     image_name: str
     status: str
+    scan_source: str = "trivy_cli"
     critical_count: int
     high_count: int
     medium_count: int

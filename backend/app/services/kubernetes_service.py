@@ -148,13 +148,27 @@ class KubernetesService:
                 restarts = sum(c.restart_count for c in containers)
 
                 images = [c.image for c in p.spec.containers] if p.spec and p.spec.containers else []
+                phase = p.status.phase or "Unknown"
+                detailed_status = phase
+                for c in containers:
+                    state = getattr(c, "state", None)
+                    waiting = getattr(state, "waiting", None) if state else None
+                    waiting_reason = getattr(waiting, "reason", None) if waiting else None
+                    if isinstance(waiting_reason, str) and waiting_reason:
+                        detailed_status = waiting_reason
+                        break
+                    terminated = getattr(state, "terminated", None) if state else None
+                    terminated_reason = getattr(terminated, "reason", None) if terminated else None
+                    if isinstance(terminated_reason, str) and terminated_reason and terminated_reason not in ("Completed",):
+                        detailed_status = terminated_reason
+                        break
 
                 results.append(
                     PodItem(
                         name=p.metadata.name,
                         namespace=p.metadata.namespace,
-                        phase=p.status.phase or "Unknown",
-                        status=p.status.phase or "Unknown",
+                        phase=phase,
+                        status=detailed_status,
                         ready_containers=f"{ready_count}/{total_count}",
                         restarts=restarts,
                         ip=p.status.pod_ip,
