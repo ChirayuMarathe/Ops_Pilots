@@ -1,11 +1,14 @@
 from datetime import datetime, timezone
-import json
-import re
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 import httpx
 
 from app.core.config import settings
-from app.schemas.observability import LokiLogItem, LokiQueryResponse, LokiStatusResponse
+from app.schemas.observability import (
+    LogStreamResult,
+    LokiLogItem,
+    LokiQueryResponse,
+    LokiStatusResponse,
+)
 
 
 class LokiService:
@@ -47,9 +50,10 @@ class LokiService:
                 total_lines=0,
                 query=logql_query,
                 logs=[],
+                source="offline",
+                error="Loki daemon is offline or unreachable.",
             )
 
-        # Build LogQL query
         effective_query = logql_query
         if service and service != "all":
             if "{" in effective_query:
@@ -72,6 +76,8 @@ class LokiService:
                         total_lines=0,
                         query=effective_query,
                         logs=[],
+                        source="offline",
+                        error=f"Loki query returned HTTP {res.status_code}.",
                     )
 
                 data = res.json().get("data", {})
@@ -86,7 +92,6 @@ class LokiService:
                         ts_sec = int(ts_nano) / 1e9
                         ts_iso = datetime.fromtimestamp(ts_sec, tz=timezone.utc).isoformat()
 
-                        # Detect severity level
                         detected_sev = "INFO"
                         line_upper = line.upper()
                         if "ERROR" in line_upper or "FATAL" in line_upper or "EXCEPTION" in line_upper:
@@ -107,7 +112,6 @@ class LokiService:
                             )
                         )
 
-                # Sort by timestamp descending
                 log_items.sort(key=lambda x: x.timestamp, reverse=True)
 
                 return LokiQueryResponse(
@@ -115,19 +119,39 @@ class LokiService:
                     total_lines=len(log_items),
                     query=effective_query,
                     logs=log_items,
+                    source="live",
                 )
-        except Exception:
+        except Exception as exc:
             return LokiQueryResponse(
                 is_connected=False,
                 total_lines=0,
                 query=effective_query,
                 logs=[],
+                source="offline",
+                error=f"Loki query failed: {str(exc)}",
             )
+
+    @classmethod
+    async def get_service_error_logs(cls, service_name: str, limit: int = 10) -> LogStreamResult:
+        """
+        Queries Loki cleanly for recent logs related to a target service.
+        Propagates source='offline' honestly when Loki is unavailable.
+        """
+        res = await cls.query_logs(
+            logql_query=f'{{service="{service_name}"}}',
+            limit=limit,
+        )
+        return LogStreamResult(
+            service_name=service_name,
+            source=res.source,
+            logs=res.logs[:limit],
+            error=res.error,
+        )
 
     @classmethod
     async def list_services(cls) -> List[str]:
         if not await cls.check_health():
-            return ["auth-service", "payment-api", "inventory-svc", "opspilot-core"]
+            return []
 
         try:
             async with httpx.AsyncClient(timeout=4.0) as client:
@@ -137,4 +161,3 @@ class LokiService:
                 return []
         except Exception:
             return []
-

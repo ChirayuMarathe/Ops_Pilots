@@ -1,10 +1,11 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_writer_user
 from app.core.database import get_db
-from app.models import AuditLog, User
+from app.core.governance import record_audit
+from app.models import User
 from app.schemas.kubernetes import (
     ClusterInfoResponse,
     DeploymentItem,
@@ -67,7 +68,8 @@ def scale_kubernetes_deployment(
     namespace: str,
     name: str,
     payload: ScaleDeploymentRequest,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     result = KubernetesService.scale_deployment(
@@ -76,15 +78,15 @@ def scale_kubernetes_deployment(
         replicas=payload.replicas,
     )
 
-    audit = AuditLog(
+    record_audit(
+        db,
         user_id=current_user.id,
         action="K8S_DEPLOYMENT_SCALE",
         resource_type="Deployment",
         resource_id=f"{namespace}/{name}",
         details=f"Scaled deployment '{name}' in namespace '{namespace}' to {payload.replicas} replicas by {current_user.username}.",
+        request=request,
     )
-    db.add(audit)
-    db.commit()
 
     return result
 
@@ -93,20 +95,21 @@ def scale_kubernetes_deployment(
 def restart_kubernetes_deployment(
     namespace: str,
     name: str,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     result = KubernetesService.restart_deployment(namespace=namespace, name=name)
 
-    audit = AuditLog(
+    record_audit(
+        db,
         user_id=current_user.id,
         action="K8S_DEPLOYMENT_RESTART",
         resource_type="Deployment",
         resource_id=f"{namespace}/{name}",
         details=f"Triggered rolling restart for deployment '{name}' in namespace '{namespace}' by {current_user.username}.",
+        request=request,
     )
-    db.add(audit)
-    db.commit()
 
     return result
 

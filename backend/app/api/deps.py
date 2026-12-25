@@ -1,4 +1,3 @@
-from typing import Generator
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
@@ -6,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.governance import require_writer
 from app.models import User
 from app.schemas.auth import TokenPayload
 
@@ -25,7 +25,7 @@ def get_current_user(
             detail="Not authenticated. Provide a valid Bearer token.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    
+
     try:
         payload = jwt.decode(
             token,
@@ -39,14 +39,20 @@ def get_current_user(
             detail="Could not validate credentials.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    
+
     user = db.query(User).filter(User.id == token_data.sub).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Inactive user account.")
-    
+
     return user
+
+
+def get_writer_user(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    return require_writer(current_user)
 
 
 def get_current_active_superuser(
@@ -58,4 +64,3 @@ def get_current_active_superuser(
             detail="The user doesn't have sufficient privileges.",
         )
     return current_user
-

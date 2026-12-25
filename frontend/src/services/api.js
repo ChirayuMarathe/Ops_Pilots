@@ -1,40 +1,46 @@
-import axios from 'axios';
+import { handleSandboxRequest, resetSandboxState } from './sandboxAdapter';
+import {
+  checkBackendReachability,
+  clearStoredSession,
+  createLiveHttpClient,
+  describeTransportError,
+  getTransportMode,
+  isBackendConfigured,
+  onUnauthorized,
+  resolveApiBaseUrl,
+  resolveWebhookUrl,
+  setTransportMode,
+} from './transport';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
+const liveClient = createLiveHttpClient();
 
-const api = axios.create({
-  baseURL: API_BASE_URL,
-  headers: {
-    'Content-Type': 'application/json',
-  },
-});
-
-// Attach Authorization Bearer token if present
-api.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('opspilot_token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
-
-// Intercept 401 Unauthorized responses to clear token
-api.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    if (error.response && error.response.status === 401) {
-      localStorage.removeItem('opspilot_token');
-      localStorage.removeItem('opspilot_user');
-      if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {
-        window.location.href = '/login';
-      }
-    }
-    return Promise.reject(error);
+function dispatch(method, url, data, config) {
+  if (getTransportMode() === 'sandbox') {
+    return handleSandboxRequest(method, url, data);
   }
-);
+  return liveClient.request({ method, url, data, ...config });
+}
+
+const api = {
+  get: (url, config) => dispatch('GET', url, undefined, config),
+  post: (url, data, config) => dispatch('POST', url, data, config),
+  put: (url, data, config) => dispatch('PUT', url, data, config),
+  patch: (url, data, config) => dispatch('PATCH', url, data, config),
+  delete: (url, config) => dispatch('DELETE', url, undefined, config),
+  request: (config) => dispatch(config?.method || 'GET', config?.url || '/', config?.data, config),
+};
+
+export {
+  checkBackendReachability,
+  clearStoredSession,
+  describeTransportError,
+  getTransportMode,
+  isBackendConfigured,
+  onUnauthorized,
+  resetSandboxState,
+  resolveApiBaseUrl,
+  resolveWebhookUrl,
+  setTransportMode,
+};
 
 export default api;
-

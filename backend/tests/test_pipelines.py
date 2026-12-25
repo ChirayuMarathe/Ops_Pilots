@@ -62,3 +62,105 @@ def test_pipeline_crud_and_trigger(client):
     assert len(runs_resp.json()) == 1
     assert runs_resp.json()[0]["id"] == run_data["id"]
 
+
+def test_pipeline_github_dispatch_resolves_run_id_and_syncs_step_durations(client, db):
+    from unittest.mock import AsyncMock, patch
+    from app.models import Integration, User
+
+    token = get_auth_token(client, username="gh_sync_user", email="ghsync@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    user = db.query(User).filter(User.username == "gh_sync_user").first()
+    db.add(
+        Integration(
+            user_id=user.id,
+            provider="github",
+            account_login="gh_sync_user",
+            access_token="ghp_test_token",
+            scopes="repo,workflow",
+            status="connected",
+        )
+    )
+    db.commit()
+
+    proj = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "Sync Service",
+            "slug": "sync-service",
+            "repository_url": "https://github.com/opspilot/sync-service",
+            "default_branch": "main",
+        },
+        headers=headers,
+    ).json()
+
+    pipe = client.post(
+        "/api/v1/pipelines",
+        json={
+            "project_id": proj["id"],
+            "name": "CI Sync",
+            "workflow_file": ".github/workflows/ci.yml",
+            "trigger_type": "manual",
+            "is_active": True,
+        },
+        headers=headers,
+    ).json()
+
+    with patch(
+        "app.services.github_service.GitHubService.trigger_workflow",
+        new=AsyncMock(return_value=True),
+    ), patch(
+        "app.services.github_service.GitHubService.resolve_latest_workflow_run",
+        new=AsyncMock(
+            return_value={
+                "id": "99887766",
+                "html_url": "https://github.com/opspilot/sync-service/actions/runs/99887766",
+                "branch": "main",
+            }
+        ),
+    ), patch(
+        "app.services.github_service.GitHubService.get_workflow_run_jobs",
+        new=AsyncMock(
+            return_value=[
+                {
+                    "id": "101",
+                    "name": "build-and-test",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "duration_seconds": 42,
+                    "steps": [
+                        {
+                            "name": "Checkout",
+                            "status": "completed",
+                            "conclusion": "success",
+                            "duration_seconds": 4,
+                        },
+                        {
+                            "name": "pytest",
+                            "status": "completed",
+                            "conclusion": "success",
+                            "duration_seconds": 38,
+                        },
+                    ],
+                }
+            ]
+        ),
+    ):
+        trig = client.post(
+            f"/api/v1/pipelines/{pipe['id']}/trigger",
+            json={"branch": "main"},
+            headers=headers,
+        )
+        assert trig.status_code == 200
+        run = trig.json()
+        assert run["github_run_id"] == "99887766"
+        assert "99887766" in run["html_url"]
+
+        sync = client.post(f"/api/v1/pipelines/runs/{run['id']}/sync", headers=headers)
+        assert sync.status_code == 200
+        synced = sync.json()
+        assert synced["status"] == "completed"
+        assert synced["conclusion"] == "success"
+        assert synced["duration_seconds"] == 42
+        assert synced["stages_data"][0]["steps"][1]["duration_seconds"] == 38
+

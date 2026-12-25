@@ -1,20 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import api from '../services/api';
+import { StatusPill, CodeBlock } from '../components/ui';
 import {
   ArrowLeft,
   CheckCircle2,
   XCircle,
   Clock,
-  Play,
   RotateCw,
   ExternalLink,
   ChevronDown,
   ChevronRight,
-  ShieldCheck,
-  Box,
-  Layers,
-  Terminal,
   Activity,
   Check,
 } from 'lucide-react';
@@ -56,7 +52,7 @@ export const PipelineDetail = () => {
       setSyncing(true);
       const res = await api.post(`/pipelines/runs/${runId}/sync`);
       setSelectedRun(res.data);
-      setRuns(runs.map((r) => (r.id === runId ? res.data : r)));
+      setRuns((prev) => prev.map((r) => (r.id === runId ? res.data : r)));
     } catch (err) {
       console.error('Failed to sync run:', err);
     } finally {
@@ -64,73 +60,65 @@ export const PipelineDetail = () => {
     }
   };
 
-  const getStatusBadge = (status, conclusion) => {
-    if (conclusion === 'success' || status === 'completed') {
-      return (
-        <span className="flex items-center space-x-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          <span>Success</span>
-        </span>
-      );
-    }
-    if (conclusion === 'failure') {
-      return (
-        <span className="flex items-center space-x-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/20">
-          <XCircle className="w-3.5 h-3.5" />
-          <span>Failed</span>
-        </span>
-      );
-    }
-    return (
-      <span className="flex items-center space-x-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">
-        <Activity className="w-3.5 h-3.5 animate-pulse" />
-        <span className="capitalize">{status || 'In Progress'}</span>
-      </span>
-    );
-  };
-
   const defaultStages = [
-    { name: 'Run Tests', status: 'completed', conclusion: 'success', icon: Activity },
-    { name: 'Build Docker Image', status: 'completed', conclusion: 'success', icon: Box },
-    { name: 'Security Scan (Trivy)', status: 'completed', conclusion: 'success', icon: ShieldCheck },
-    { name: 'Deploy to Kubernetes', status: 'completed', conclusion: 'success', icon: Layers },
-    { name: 'Verify Deployment', status: 'completed', conclusion: 'success', icon: CheckCircle2 },
+    { name: 'Run Tests', status: 'completed', conclusion: 'success' },
+    { name: 'Build Docker Image', status: 'completed', conclusion: 'success' },
+    { name: 'Security Scan (Trivy)', status: 'completed', conclusion: 'success' },
+    { name: 'Deploy to Kubernetes', status: 'completed', conclusion: 'success' },
+    { name: 'Verify Deployment', status: 'completed', conclusion: 'success' },
   ];
 
-  const stages = selectedRun?.stages_data && selectedRun.stages_data.length > 0
-    ? selectedRun.stages_data
-    : defaultStages;
+  const stages =
+    selectedRun?.stages_data && selectedRun.stages_data.length > 0
+      ? selectedRun.stages_data
+      : defaultStages;
+
+  const terminalSummary = selectedRun
+    ? [
+        `[workflow] ${pipeline?.workflow_file || '.github/workflows/deploy.yml'}`,
+        `[run] #${selectedRun.run_number} on branch '${selectedRun.branch || 'main'}' (commit ${selectedRun.commit_hash || 'HEAD'})`,
+        `[actor] triggered by ${selectedRun.triggered_by || 'webhook'} · duration ${selectedRun.duration_seconds ?? 0}s`,
+        `[result] status=${selectedRun.status} conclusion=${selectedRun.conclusion || 'pending'}`,
+      ].join('\n')
+    : '';
 
   return (
-    <div className="space-y-8">
-      {/* Back button and Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-border">
-        <div className="flex items-center space-x-3">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-white/[0.09]">
+        <div className="flex items-start gap-3">
           <Link
-            to="/pipelines"
-            className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-white transition"
+            to="/console/pipelines"
+            aria-label="Back to pipelines"
+            className="p-2 rounded-lg bg-[#14161F] border border-white/10 text-[#8B95A7] hover:text-white transition-colors mt-0.5"
           >
             <ArrowLeft className="w-4 h-4" />
           </Link>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-white flex items-center space-x-2">
-              <span>{pipeline?.name || 'Pipeline'}</span>
-              <span className="text-xs font-mono font-normal px-2 py-0.5 rounded bg-slate-800 text-slate-300">
-                {pipeline?.workflow_file}
-              </span>
-            </h1>
-            <p className="text-xs text-slate-400 mt-0.5">Execution history and delivery stage inspector</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-display font-bold tracking-tight text-white">
+                {pipeline?.name || 'Pipeline'}
+              </h1>
+              {pipeline?.workflow_file && (
+                <span className="text-xs font-mono px-2 py-0.5 rounded bg-[#14161F] border border-white/10 text-[#00F0FF]">
+                  {pipeline.workflow_file}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-[#8B95A7] mt-1">
+              Execution run history and stage breakdown
+            </p>
           </div>
         </div>
 
         {selectedRun && (
-          <div className="flex items-center space-x-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
+              type="button"
               onClick={() => handleSyncRun(selectedRun.id)}
               disabled={syncing}
-              className="flex items-center space-x-1.5 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800 transition text-xs font-medium disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#14161F] border border-white/10 text-[#E2E8F0] hover:border-white/25 transition-colors text-xs font-medium disabled:opacity-50"
             >
-              <RotateCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+              <RotateCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin text-[#00F0FF]' : ''}`} />
               <span>Sync GitHub Status</span>
             </button>
             {selectedRun.html_url && (
@@ -138,9 +126,9 @@ export const PipelineDetail = () => {
                 href={selectedRun.html_url}
                 target="_blank"
                 rel="noreferrer"
-                className="flex items-center space-x-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition text-xs font-medium"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#14161F] border border-white/10 text-[#00F0FF] hover:border-[#00F0FF]/40 transition-colors text-xs font-medium"
               >
-                <span>View on GitHub Actions</span>
+                <span>GitHub Actions</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
             )}
@@ -149,84 +137,120 @@ export const PipelineDetail = () => {
       </div>
 
       {loading ? (
-        <div className="py-16 text-center text-slate-400 font-mono text-sm">Loading execution telemetry...</div>
+        <div className="py-16 text-center text-[#8B95A7] font-mono text-xs">
+          Loading execution telemetry...
+        </div>
       ) : runs.length === 0 ? (
-        <div className="p-12 text-center rounded-2xl bg-[#393E46] border border-border/80">
-          <Clock className="w-10 h-10 mx-auto text-slate-500 mb-2" />
-          <h3 className="text-base font-semibold text-white">No execution runs yet</h3>
-          <p className="text-xs text-slate-400 mt-1">Trigger this pipeline or push a commit to start a workflow execution.</p>
+        <div className="p-12 text-center rounded-2xl bg-[#0C0D12] border border-white/[0.09]">
+          <Clock className="w-10 h-10 mx-auto text-[#8B95A7] mb-2" />
+          <h3 className="text-sm font-display font-semibold text-white">No execution runs yet</h3>
+          <p className="text-xs text-[#8B95A7] mt-1">
+            Dispatch this pipeline or push a commit to start recording runs.
+          </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left Column: Runs list */}
-          <div className="lg:col-span-1 space-y-3">
-            <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider px-1">Execution Runs</h2>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="lg:col-span-1 space-y-2.5">
+            <h2 className="text-[11px] font-mono uppercase tracking-wider text-[#8B95A7] px-1">
+              Execution Runs
+            </h2>
             <div className="space-y-2">
-              {runs.map((run) => (
-                <button
-                  key={run.id}
-                  onClick={() => setSelectedRun(run)}
-                  className={`w-full text-left p-3.5 rounded-xl border transition ${
-                    selectedRun?.id === run.id
-                      ? 'bg-blue-600/10 border-blue-500/40'
-                      : 'bg-[#393E46] border-border/70 hover:border-slate-700'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="font-semibold text-white text-sm">Run #{run.run_number}</span>
-                    {getStatusBadge(run.status, run.conclusion)}
-                  </div>
-                  <div className="text-xs text-slate-400 space-y-0.5">
-                    <div>Branch: <span className="text-slate-200 font-mono">{run.branch || 'main'}</span></div>
-                    <div>Triggered by: <span className="text-slate-300">{run.triggered_by || 'Webhook'}</span></div>
-                  </div>
-                </button>
-              ))}
+              {runs.map((run) => {
+                const selected = selectedRun?.id === run.id;
+                return (
+                  <button
+                    key={run.id}
+                    type="button"
+                    onClick={() => setSelectedRun(run)}
+                    className={`w-full text-left p-3.5 rounded-xl border transition-colors ${
+                      selected
+                        ? 'bg-[#14161F] border-[#00F0FF]/45'
+                        : 'bg-[#0C0D12] border-white/[0.09] hover:border-white/25'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-mono font-semibold text-white text-xs tabular-nums">
+                        Run #{run.run_number}
+                      </span>
+                      <StatusPill status={run.conclusion || run.status || 'pending'} />
+                    </div>
+                    <div className="text-xs text-[#8B95A7] space-y-0.5">
+                      <div>
+                        Branch:{' '}
+                        <span className="text-white font-mono">{run.branch || 'main'}</span>
+                      </div>
+                      <div>Actor: {run.triggered_by || 'Webhook'}</div>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Right Column: Stages Pipeline Visualizer */}
-          <div className="lg:col-span-2 space-y-6">
-            <div className="p-6 rounded-2xl bg-[#393E46] border border-border/80 shadow-xl space-y-6">
-              <div className="flex items-center justify-between pb-4 border-b border-border/60">
+          <div className="lg:col-span-2 space-y-5">
+            <div className="p-5 rounded-xl bg-[#0C0D12] border border-white/[0.09] space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
                 <div>
-                  <h2 className="text-lg font-bold text-white">
-                    Run #{selectedRun.run_number} Stage Telemetry
+                  <h2 className="text-base font-display font-semibold text-white tabular-nums">
+                    Run #{selectedRun.run_number} Stage Breakdown
                   </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Inspection of automated validation, container packaging and rollout stages
+                  <p className="text-xs text-[#8B95A7] mt-0.5 font-mono tabular-nums">
+                    branch: {selectedRun.branch || 'main'} · duration: {selectedRun.duration_seconds ?? 0}s
                   </p>
                 </div>
-                {getStatusBadge(selectedRun.status, selectedRun.conclusion)}
+                <StatusPill status={selectedRun.conclusion || selectedRun.status} />
               </div>
 
-              {/* Horizontal / Vertical Pipeline Stages Diagram */}
-              <div className="space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 {stages.map((stage, idx) => {
-                  const isSuccess = stage.conclusion === 'success' || stage.status === 'completed';
+                  const ok = stage.conclusion === 'success' || stage.status === 'completed';
+                  const bad = stage.conclusion === 'failure';
+                  return (
+                    <button
+                      key={`bar-${idx}`}
+                      type="button"
+                      onClick={() => setExpandedStage(idx)}
+                      className={`px-2.5 py-2 rounded-lg border text-left transition-colors ${
+                        ok
+                          ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+                          : bad
+                          ? 'bg-rose-500/10 border-rose-500/25 text-rose-300'
+                          : 'bg-[#14161F] border-[#00F0FF]/35 text-[#00F0FF]'
+                      }`}
+                    >
+                      <div className="text-[10px] font-mono uppercase truncate">
+                        {stage.name}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-2.5">
+                {stages.map((stage, idx) => {
+                  const isSuccess =
+                    stage.conclusion === 'success' || stage.status === 'completed';
                   const isFailed = stage.conclusion === 'failure';
-                  const isInProgress = stage.status === 'in_progress';
                   const isExpanded = expandedStage === idx;
 
                   return (
                     <div
                       key={idx}
-                      className="rounded-xl border border-border/80 bg-slate-900/50 overflow-hidden transition"
+                      className="rounded-xl border border-white/10 bg-[#14161F]/60 overflow-hidden"
                     >
                       <button
+                        type="button"
                         onClick={() => setExpandedStage(isExpanded ? null : idx)}
-                        className="w-full p-4 flex items-center justify-between hover:bg-slate-800/40 text-left transition"
+                        className="w-full p-3.5 flex items-center justify-between hover:bg-[#14161F] text-left transition-colors"
                       >
-                        <div className="flex items-center space-x-3">
+                        <div className="flex items-center gap-3">
                           <div
                             className={`p-2 rounded-lg border ${
                               isSuccess
-                                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
                                 : isFailed
-                                ? 'bg-rose-500/10 text-rose-400 border-rose-500/20'
-                                : isInProgress
-                                ? 'bg-blue-500/10 text-blue-400 border-blue-500/20 animate-pulse'
-                                : 'bg-slate-800 text-slate-500 border-slate-700'
+                                ? 'bg-rose-500/10 text-rose-400 border-rose-500/25'
+                                : 'bg-[#0C0D12] text-[#00F0FF] border-[#00F0FF]/30'
                             }`}
                           >
                             {isSuccess ? (
@@ -238,37 +262,42 @@ export const PipelineDetail = () => {
                             )}
                           </div>
                           <div>
-                            <div className="text-sm font-semibold text-white">{stage.name}</div>
-                            <div className="text-xs text-slate-400 capitalize">
-                              Status: {stage.conclusion || stage.status || 'queued'}
+                            <div className="text-xs font-semibold text-white">{stage.name}</div>
+                            <div className="text-[11px] font-mono text-[#8B95A7] capitalize">
+                              {stage.conclusion || stage.status || 'queued'}
                             </div>
                           </div>
                         </div>
 
-                        <div className="flex items-center space-x-2 text-slate-400">
-                          {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                        <div className="text-[#8B95A7]">
+                          {isExpanded ? (
+                            <ChevronDown className="w-4 h-4" />
+                          ) : (
+                            <ChevronRight className="w-4 h-4" />
+                          )}
                         </div>
                       </button>
 
-                      {/* Expandable Step Details */}
                       {isExpanded && (
-                        <div className="p-4 pt-0 border-t border-border/40 bg-slate-950/60 font-mono text-xs text-slate-300 space-y-2">
-                          <div className="pt-3 font-semibold text-slate-400 text-[11px] uppercase tracking-wider">
-                            Stage Steps:
-                          </div>
+                        <div className="p-3.5 border-t border-white/[0.08] bg-[#050507] font-mono text-xs text-[#B4BDC9] space-y-1.5 max-h-56 overflow-y-auto overscroll-contain">
                           {stage.steps && stage.steps.length > 0 ? (
                             stage.steps.map((step, sIdx) => (
-                              <div key={sIdx} className="flex items-center justify-between py-1 border-b border-border/20 last:border-0">
-                                <div className="flex items-center space-x-2">
+                              <div
+                                key={sIdx}
+                                className="flex items-center justify-between py-1 border-b border-white/[0.06] last:border-0"
+                              >
+                                <div className="flex items-center gap-2">
                                   <Check className="w-3.5 h-3.5 text-emerald-400" />
                                   <span>{step.name}</span>
                                 </div>
-                                <span className="text-[10px] text-slate-400 capitalize">{step.conclusion || step.status}</span>
+                                <span className="text-[10px] text-[#8B95A7] capitalize">
+                                  {step.conclusion || step.status}
+                                </span>
                               </div>
                             ))
                           ) : (
-                            <div className="text-slate-500 italic py-1">
-                              All underlying checks verified via GitHub Actions runner.
+                            <div className="text-[#8B95A7] py-1">
+                              Stage metadata synced from workflow run payload.
                             </div>
                           )}
                         </div>
@@ -278,23 +307,7 @@ export const PipelineDetail = () => {
                 })}
               </div>
 
-              {/* Logs Preview Card */}
-              <div className="rounded-xl border border-border/80 bg-slate-950 p-4 font-mono text-xs space-y-2">
-                <div className="flex items-center justify-between text-slate-400 text-[11px] uppercase tracking-wider border-b border-slate-800 pb-2">
-                  <span className="flex items-center space-x-1.5">
-                    <Terminal className="w-3.5 h-3.5 text-blue-400" />
-                    <span>Pipeline Execution Terminal</span>
-                  </span>
-                  <span>Runner: ubuntu-latest</span>
-                </div>
-                <div className="text-slate-300 space-y-1 pt-1 leading-relaxed">
-                  <p className="text-slate-500">[INFO] Triggering workflow dispatch on ref 'refs/heads/{selectedRun.branch || 'main'}'...</p>
-                  <p className="text-slate-300">[INFO] Stage 'Run Tests' initialized. 10/10 test suites passed.</p>
-                  <p className="text-slate-300">[INFO] Docker build image tag: ghcr.io/opspilot/app:{selectedRun.branch || 'main'}-#{selectedRun.run_number}</p>
-                  <p className="text-slate-300">[INFO] Trivy security scan: 0 critical vulnerabilities detected.</p>
-                  <p className="text-emerald-400">[SUCCESS] Deployment synced to Kubernetes cluster successfully.</p>
-                </div>
-              </div>
+              <CodeBlock code={terminalSummary} language="run-metadata" />
             </div>
           </div>
         </div>
@@ -302,4 +315,3 @@ export const PipelineDetail = () => {
     </div>
   );
 };
-

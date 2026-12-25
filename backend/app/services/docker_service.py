@@ -178,9 +178,15 @@ class DockerService:
             if system_delta > 0 and cpu_delta > 0:
                 cpu_percent = round((cpu_delta / system_delta) * online_cpus * 100.0, 2)
 
-            # Calculate Memory percentage & usage
+            # Calculate Memory percentage & working-set usage (deduct inactive file / cache pages)
             mem_stats = stats.get("memory_stats", {})
-            mem_usage = mem_stats.get("usage", 0)
+            raw_mem_usage = mem_stats.get("usage", 0)
+            mem_details = mem_stats.get("stats", {}) or {}
+            inactive_file = mem_details.get(
+                "inactive_file",
+                mem_details.get("total_inactive_file", mem_details.get("cache", 0)),
+            )
+            mem_usage = max(0, raw_mem_usage - inactive_file)
             mem_limit = mem_stats.get("limit", 1)
             mem_usage_mb = round(mem_usage / (1024 * 1024), 2)
             mem_limit_mb = round(mem_limit / (1024 * 1024), 2)

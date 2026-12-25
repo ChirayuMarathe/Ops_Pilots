@@ -1,47 +1,203 @@
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("./assets/fonts/archivo-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("./assets/fonts/archivo-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-sans-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-sans-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("./assets/fonts/jetbrains-mono-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("./assets/fonts/jetbrains-mono-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
   color-scheme: dark;
+  --bg-canvas: #050507;
+  --bg-surface: #0c0d12;
+  --bg-elevated: #14161f;
+  --bg-hover: #1c1f2b;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --border-accent: rgba(0, 240, 255, 0.42);
+  --text-primary: #ffffff;
+  --text-secondary: #b4bdc9;
+  --text-muted: #8b95a7;
+  --accent-primary: #00f0ff;
+  --accent-lime: #a3e635;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--bg-canvas);
 }
 
 body {
   margin: 0;
   min-height: 100vh;
-  background-color: #222831;
-  color: #f3f0ea;
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  letter-spacing: -0.012em;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  caret-color: var(--accent-primary);
 }
 
-/* Custom Executive Palette Scrollbar */
+h1, h2, h3, h4, h5, h6 {
+  font-family: "Archivo", "IBM Plex Sans", sans-serif;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* Telemetry numbers always align cleanly */
+.tabular-nums,
+code,
+pre,
+kbd {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Focus rings from palette */
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* Dark theme scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #222831;
+  background: var(--bg-canvas);
 }
 ::-webkit-scrollbar-thumb {
-  background: #393E46;
+  background: var(--bg-elevated);
   border-radius: 3px;
-  border: 1px solid rgba(148, 137, 121, 0.2);
+  border: 1px solid var(--border-subtle);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #948979;
+  background: #2b3040;
 }
 
-/* Typography polish */
-h1, h2, h3, h4, h5, h6 {
-  letter-spacing: -0.025em;
-  font-weight: 600;
+/* Text selection */
+::selection {
+  background: rgba(0, 240, 255, 0.22);
   color: #ffffff;
 }
 
-/* Selection */
-::selection {
-  background: rgba(223, 208, 184, 0.25);
-  color: #DFD0B8;
+/* Native accessible modal dialog styling */
+dialog.opspilot-dialog {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--text-primary);
+  max-width: min(92vw, 42rem);
+  width: 100%;
+  margin: auto;
+  overflow: visible;
+}
+
+dialog.opspilot-dialog::backdrop {
+  background: rgba(5, 5, 7, 0.78);
+  backdrop-filter: blur(6px);
+}
+
+dialog.opspilot-dialog[open] {
+  animation: opspilotDialogIn 160ms var(--ease-out);
+}
+
+@keyframes opspilotDialogIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Signature topology packet flow (Landing "How it works" diagram) */
+.opspilot-flow-line {
+  stroke-dasharray: 6 6;
+  animation: opspilotDashFlow 2.2s linear infinite;
+}
+
+.opspilot-flow-packet {
+  animation: opspilotPacketTravel 3.2s var(--ease-out) infinite;
+}
+
+@keyframes opspilotDashFlow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@keyframes opspilotPacketTravel {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

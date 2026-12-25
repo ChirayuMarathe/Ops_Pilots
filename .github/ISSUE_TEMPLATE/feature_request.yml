@@ -1,0 +1,18 @@
+name: Feature Request
+description: Propose a new platform integration, dashboard view, or governance control.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Workflow Gap
+      description: Explain what platform engineering task is hard today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe API endpoints, UI flows, or telemetry adapters required.
+    validations:
+      required: true

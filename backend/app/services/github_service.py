@@ -206,9 +206,46 @@ class GitHubService:
                 return []
 
     @classmethod
+    async def resolve_latest_workflow_run(
+        cls,
+        token: str,
+        owner: str,
+        repo: str,
+        workflow_id: Optional[str] = None,
+        branch: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        runs = await cls.list_workflow_runs(
+            token=token,
+            owner=owner,
+            repo=repo,
+            workflow_id=workflow_id,
+        )
+        if not runs and workflow_id:
+            runs = await cls.list_workflow_runs(token=token, owner=owner, repo=repo)
+        if not runs:
+            return None
+        if branch:
+            for item in runs:
+                if item.get("branch") == branch:
+                    return item
+        return runs[0]
+
+    @classmethod
     async def get_workflow_run_jobs(
         cls, token: str, owner: str, repo: str, run_id: str
     ) -> List[Dict[str, Any]]:
+        from datetime import datetime
+
+        def _duration_seconds(start_iso: Optional[str], end_iso: Optional[str]) -> Optional[int]:
+            if not start_iso or not end_iso:
+                return None
+            try:
+                s = datetime.fromisoformat(start_iso.replace("Z", "+00:00"))
+                e = datetime.fromisoformat(end_iso.replace("Z", "+00:00"))
+                return max(0, int((e - s).total_seconds()))
+            except Exception:
+                return None
+
         async with httpx.AsyncClient() as client:
             try:
                 resp = await client.get(
@@ -229,6 +266,9 @@ class GitHubService:
                             "number": s.get("number"),
                             "started_at": s.get("started_at"),
                             "completed_at": s.get("completed_at"),
+                            "duration_seconds": _duration_seconds(
+                                s.get("started_at"), s.get("completed_at")
+                            ),
                         }
                         for s in j.get("steps", [])
                     ]
@@ -239,6 +279,9 @@ class GitHubService:
                         "conclusion": j.get("conclusion"),
                         "started_at": j.get("started_at"),
                         "completed_at": j.get("completed_at"),
+                        "duration_seconds": _duration_seconds(
+                            j.get("started_at"), j.get("completed_at")
+                        ),
                         "steps": steps,
                     })
                 return formatted

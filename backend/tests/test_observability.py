@@ -80,3 +80,20 @@ def test_loki_logs_query_endpoint(client):
     assert "is_connected" in data
     assert "logs" in data
 
+
+def test_observability_does_not_fabricate_when_empty_or_offline(client):
+    token = get_auth_token(client, username="obs_user5", email="obs5@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    empty_prom = PrometheusQueryResult(query="up", result_type="vector", series=[], source="live")
+    with patch("app.services.prometheus_service.PrometheusService.check_health", new_callable=AsyncMock, return_value=True), \
+         patch("app.services.prometheus_service.PrometheusService.query_instant", new_callable=AsyncMock, return_value=empty_prom):
+        overview = client.get("/api/v1/monitoring/overview", headers=headers).json()
+        assert overview["is_prometheus_online"] is True
+        assert overview["cpu_usage_percent"] == 0.0
+        assert overview["request_rate_rps"] == 0.0
+
+    with patch("app.services.loki_service.LokiService.check_health", new_callable=AsyncMock, return_value=False):
+        services = client.get("/api/v1/logs/services", headers=headers).json()
+        assert services == []
+

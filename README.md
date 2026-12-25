@@ -1,218 +1,193 @@
-# OpsPilot: Enterprise DevOps & Internal Developer Platform (IDP)
+# OpsPilot: Open-Source Internal Developer Platform (IDP)
 
-OpsPilot is a self-hostable, production-grade DevOps Automation, Internal Developer Platform (IDP), and Observability suite. It consolidates GitHub Actions CI/CD pipelines, Docker container engines, Kubernetes workload orchestration, Terraform Infrastructure as Code (IaC), Google SRE Golden Signals monitoring (Prometheus, Grafana, Loki), zero-trust secrets management, and Trivy security auditing into a unified operational console.
+OpsPilot is a self-hostable, MIT-licensed DevOps orchestration, Internal Developer Platform (IDP), and observability console built with React 18, FastAPI, SQLAlchemy, Docker SDK, Kubernetes Python Client, Terraform CLI, Prometheus, Grafana Loki, and Trivy.
 
----
-
-## 1. Executive Overview & Philosophy
-
-### What is an Internal Developer Platform (IDP)?
-In modern engineering organizations, developers often face excessive cognitive load when navigating disconnected toolchains: inspecting CI/CD runs across GitHub Actions, checking container health across Docker daemons, scaling pods via `kubectl`, provisioning cloud infrastructure with Terraform, querying Prometheus PromQL metrics, and digging through centralized logs.
-
-OpsPilot serves as an **Internal Developer Platform (IDP)** that abstracts this operational complexity into a standardized "Golden Path". Developers get self-service deployment workflows and instant visibility, while Platform and Senior DevOps Engineers enforce security guardrails, approval gates, compliance audit trails, and automated incident triage.
-
-### Core Architectural Principles
-- **Zero Mock Telemetry**: When connected to active daemons or clusters, all metrics, logs, container states, and Kubernetes workloads reflect empirical operating system telemetry.
-- **Non-Blocking Architecture**: Long-running infrastructure provisioning and automated vulnerability scans execute asynchronously, preserving sub-millisecond API responsiveness.
-- **Zero-Trust Security**: Secrets are masked at all times (`••••••••••••7890`) and never exposed in bulk list responses. Revealing plaintext values requires operator confirmation and triggers an immutable audit log entry.
-- **Approval-Gated Infrastructure Changes**: Terraform plans with resource mutations strictly block execution until an authorized operator inspects the calculated plan and issues cryptographic sign-off.
-- **Deterministic SRE Correlation**: When service degradation occurs, the incident engine automatically attaches real Golden Signal error spikes and Loki error log streams without fabricating diagnoses.
+Built for both individual student builders learning full-stack DevOps workflows and platform teams managing multi-layer production deployments, OpsPilot consolidates delivery pipelines, container runtimes, Kubernetes workloads, approval-gated Terraform workspaces, SRE incident correlation, and encrypted vault auditing into one control plane.
 
 ---
 
-## 2. End-to-End Workflow: A Beginner's Guide to OpsPilot
+## Visual Walkthrough
 
-This step-by-step walkthrough illustrates how a DevOps engineer uses OpsPilot across the software delivery lifecycle.
+### 1. Interactive 5-Layer Control-Plane Workbench
+![OpsPilot Interactive 5-Layer Control-Plane Workbench](docs/screenshots/landing-workbench.png)
+*Public landing workbench inspecting real endpoint contracts across Git push webhooks, CI pipelines, Docker/K8s runtimes, PromQL/Loki telemetry, and incident governance—switching transparently between healthy live and degraded offline boundaries.*
+
+### 2. Control-Plane Overview & Subsystem Readiness Matrix
+![OpsPilot Control-Plane Overview Dashboard](docs/screenshots/dashboard-overview.png)
+*Hairline 4-column telemetry summary paired with project service cards, observed Uptime Kuma-style session probe heartbeat strips (`online`, `offline`, `missing`), and the immutable `AuditLog` feed.*
+
+### 3. Cross-Layer Per-Project Trace & Rolling Time-Series Charts
+![OpsPilot Cross-Layer Per-Project Trace Inspector](docs/screenshots/project-trace.png)
+*Unified `/console/projects/:slug` inspector correlating CI runs, containers, K8s pods, Terraform workspaces, incidents, environment-scoped masked secrets, and PromQL `query_range` curves.*
+
+---
+
+## Verified Platform Architecture at a Glance
+
+- **15** SQLAlchemy relational models managed with **Alembic** migrations (`users`, `teams`, `projects`, `integrations`, `pipelines`, `pipeline_runs`, `clusters`, `deployments`, `terraform_workspaces`, `terraform_runs`, `alerts`, `incidents`, `secrets`, `vulnerability_scans`, `audit_logs`)
+- **71** REST API endpoint paths (**81** OpenAPI operations across **13** FastAPI routers + Prometheus `/metrics` endpoint)
+- **43** automated backend integration, migration, security, transport, and governance tests (`pytest`) + **4** Playwright browser E2E specs (`test:e2e`)
+- **Zero fabricated telemetry**: offline daemons (`Docker`, `Kubernetes`, `Prometheus`, `Loki`, `Terraform`, `Trivy`) report explicit `"offline"` or `"missing"` states with remediation hints
+
+---
+
+## 1. Core Engineering Guarantees
+
+1. **Honest Runtime Readiness (`GET /api/v1/dashboard/subsystems`)**: Probes SQLite/PostgreSQL (`SELECT 1`), `/var/run/docker.sock`, `~/.kube/config`, Prometheus (`/-/healthy`), Loki (`/ready`), `terraform`, and `trivy` concurrently and surfaces setup hints when any component is unconfigured.
+2. **Typed Observability DTOs (`MetricsSnapshot`, `LogStreamResult`)**: Prometheus PromQL and Loki LogQL queries return strongly typed responses with explicit `source: "live" | "offline"` unions so incident correlation never falls back to fake synthetic metrics.
+3. **Centralized RBAC, Ownership & Audit Governance (`backend/app/core/governance.py`)**: Enforces read-only protection for `viewer` accounts, isolates single-resource reads/writes to owners (`require_owned`), verifies mandatory `X-Hub-Signature-256` HMAC signatures on GitHub webhooks (`HTTP 401` on missing/invalid signatures), and persists request-aware `AuditLog` entries (`record_audit`).
+4. **Approval-Gated Terraform IaC**: Isolated workspace directories (`Init`, `Validate`, `Plan`, `Approve`, `Apply`, `Destroy`) enforce `HTTP 403` on both `apply` and `destroy` until an operator approves the current parsed plan; editing `main.tf` invalidates prior approvals.
+5. **Authenticated Secrets Vault (`enc:v1:`) & Trivy Scanner**: Encrypts secrets using per-record random 16-byte nonces + HMAC-SHA256 keystreams and integrity tags, masks list values (`••••••••••••7890`), logs every plaintext reveal, and distinguishes `trivy_cli` results from `advisory_fallback`.
+6. **Vercel-Ready Dual Transport (`frontend/src/services/transport.js`)**: Automatically switches between live FastAPI instances (`VITE_API_URL` + regex CORS matching `*.vercel.app`) and an interactive in-browser Sandbox Demo adapter persisted in `sessionStorage`.
+
+---
+
+## 2. Beginner Walkthrough: End-to-End Platform Workflow
 
 ```mermaid
-flowchart TD
-    Step1[1. Git Repository Registration] --> Step2[2. Automated CI/CD Delivery Pipeline]
-    Step2 --> Step3[3. Container & Kubernetes Orchestration]
-    Step3 --> Step4[4. Terraform Infrastructure Provisioning]
-    Step4 --> Step5[5. SRE Golden Signals & Log Stream Analysis]
-    Step5 --> Step6[6. Incident Triage & Root Cause Analysis]
-    Step6 --> Step7[7. Zero-Trust Secrets & Vulnerability Auditing]
+flowchart LR
+    A[1. Register Project Slug] --> B[2. Connect GitHub Webhook]
+    B --> C[3. Dispatch CI/CD Pipeline]
+    C --> D[4. Monitor Docker & K8s]
+    D --> E[5. Gate Terraform Plan]
+    E --> F[6. Correlate PromQL & Loki]
+    F --> G[7. Trace Per-Project Stack]
 ```
 
-### Step 1: Register Projects & Connect Version Control
-1. Navigate to **Platform Core -> Projects**.
-2. Register an application service (e.g., `payment-service` or `auth-gateway`).
-3. Connect your GitHub repository via **Continuous Delivery -> Integrations** using a GitHub Personal Access Token or Webhook HMAC Secret.
-4. *DevOps Concept*: Linking repositories allows OpsPilot to receive real-time webhook events (`push`, `pull_request`, `workflow_run`) and execute `workflow_dispatch` triggers on demand.
-
-### Step 2: Continuous Integration & Automated Delivery Pipelines
-1. Navigate to **Continuous Delivery -> Pipelines**.
-2. Trigger or inspect execution runs across the standardized 5-stage delivery pipeline:
-   - **Test Stage**: Unit tests, linting, and coverage reporting.
-   - **Build Stage**: Multi-stage Docker image packaging.
-   - **Scan Stage**: Static code analysis and container vulnerability scanning.
-   - **Deploy Stage**: Deployment to staging or production clusters.
-   - **Verify Stage**: Post-deployment HTTP health checks and telemetry verification.
-3. *DevOps Concept*: If a single step fails, the pipeline halts immediately, preventing broken artifacts from reaching production environments.
-
-### Step 3: Container Management & Kubernetes Orchestration
-1. Navigate to **Infrastructure -> Containers (Docker)**:
-   - View live CPU percentage, memory consumption in MB, container states, and restart counts.
-   - Execute controlled operational actions: `Start`, `Stop`, `Restart`, or stream stdout/stderr container logs.
-2. Navigate to **Infrastructure -> Kubernetes Workloads**:
-   - Inspect Namespaces, Nodes, Pods, Deployments, and Services.
-   - Perform live **Replica Scaling** (`patch_namespaced_deployment_scale`) to accommodate traffic surges.
-   - Trigger **Zero-Downtime Rolling Restarts** (`kubectl.kubernetes.io/restartedAt` patch) to update running containers without service interruption.
-
-### Step 4: Infrastructure as Code (Terraform Studio)
-1. Navigate to **Infrastructure -> Terraform (IaC)**.
-2. Select or create an isolated workspace (e.g., `Local System Config`, `Docker Microservices`, `AWS Cloud VPC`).
-3. Follow the strict IaC lifecycle:
-   - **Init**: Initializes local or remote provider plugins (`terraform init -no-color`).
-   - **Validate**: Verifies syntax and configuration correctness (`terraform validate -no-color`).
-   - **Plan**: Calculates the execution graph and parses exact resource change counts (`+ to add`, `~ to change`, `- to destroy`).
-   - **Approval Gate**: If `requires_approval` is enabled, the `Apply` action is locked with HTTP 403 Forbidden. The engineer must review the formatted plan diff and click **Approve Execution Plan**.
-   - **Apply**: Provisions the approved infrastructure (`terraform apply -auto-approve`).
-   - **State**: Inspects active managed resources in real time.
-
-### Step 5: Observability & Golden Signals Monitoring
-1. Navigate to **Telemetry & Logs -> Metrics (Prometheus)**:
-   - Monitor Google's SRE 4 Golden Signals:
-     - **CPU & Memory Utilization**: Host and container saturation.
-     - **Request Rate (RPS)**: Throughput per second.
-     - **5xx Error Rate**: Failed transaction percentage.
-     - **p95 Latency**: 95th percentile response times in milliseconds.
-2. Navigate to **Telemetry & Logs -> Central Logs (Loki)**:
-   - Query logs across services using LogQL syntax (e.g., `{service="payment-api"} |= "error"`).
-   - Filter by log level (`ERROR`, `WARNING`, `INFO`, `DEBUG`).
-
-### Step 6: Incident Management & Automated War Room
-1. Navigate to **Security & Operations -> Incidents War Room**:
-   - View active outages, critical incident counts, and system Mean Time to Resolve (MTTR).
-   - Declare an incident manually or configure **Alert Rules** that automatically trigger incidents when PromQL thresholds are breached (e.g., 5xx error rate > 5.0% for 2 minutes).
-2. **Empirical Telemetry Correlation**:
-   - When an incident is active, OpsPilot automatically queries Prometheus and Loki for the affected service, attaching empirical evidence directly to the incident record (error rate spikes and correlated stack traces).
-   - Transition states: `Open` -> `Investigating` -> `Resolved` -> `Closed`.
-   - Record Root Cause Analysis (RCA) and post-mortem mitigation notes.
-
-### Step 7: Zero-Trust Secrets & Trivy Vulnerability Auditing
-1. Navigate to **Security & Operations -> Security & Trivy**:
-   - **Secrets Vault**: Store credentials for `production`, `staging`, or `development`. Values are stored encrypted and masked by default. Clicking **Reveal Plaintext** displays the decrypted value while logging an immutable audit entry.
-   - **Trivy Scanner**: Trigger container scans for any image (e.g., `opspilot-backend:latest`, `postgres:16-alpine`, `nginx:alpine`). Inspect CVE IDs, package names, installed versions, fix versions, and overall security grades (Grade A to F).
-   - **Compliance Audit Trail**: Searchable, non-repudiation log capturing every administrative action taken across OpsPilot with actor username, resource target, IP address, and timestamp.
+1. **Register a Service (`/console/projects`)**: Create an application project (e.g., `job-ai`) with repository URL and default branch. Open `/console/projects/:slug` (`ProjectDetail`) to inspect all correlated pipelines, containers, pods, Terraform stacks, incidents, and Loki logs on one page.
+2. **Connect GitHub & Dispatch Pipelines (`/console/integrations`, `/console/pipelines`)**: Connect a PAT (`repo`, `workflow`), configure signed `X-Hub-Signature-256` webhooks, and inspect stage-by-stage runs.
+3. **Inspect Docker & Kubernetes (`/console/infrastructure/containers`, `/console/infrastructure/kubernetes`)**: View working-set container memory (subtracting `inactive_file` / cgroup v1 `cache` page cache), stream container/pod logs, inspect `CrashLoopBackOff` / waiting reasons, scale replicas, or trigger rolling restarts.
+4. **Provision Safely with Terraform (`/console/infrastructure/terraform`)**: Generate locked binary plans (`-out=tfplan` parsed into `+ add / ~ change / - destroy`), approve the diff gate, apply/destroy safely (stale `tfplan` artifacts invalidate on HCL edits), and inspect active state resources.
+5. **Observe Metrics, Logs, Incidents & Vault (`/console/observability/*`, `/console/incidents`, `/console/security`)**: Run PromQL `query_range` charts & LogQL queries, triage incidents with automatic PromQL/LogQL evidence attachment, manage encrypted `.env` vaults, and run Trivy image scans.
 
 ---
 
-## 3. Technology Stack
-
-| Layer | Technology | Purpose |
-| :--- | :--- | :--- |
-| **Frontend UI** | React 18, Vite, Tailwind CSS, Lucide Icons | High-performance, executive dark-mode console |
-| **Backend API** | Python 3.13, FastAPI, Pydantic v2 | High-throughput asynchronous REST gateway |
-| **Database** | PostgreSQL 16, SQLAlchemy ORM | Relational metadata store, audit trails, and state tracking |
-| **Authentication** | PyJWT, Passlib, Bcrypt | Role-based access control and stateless token security |
-| **Container Engine** | Docker SDK, Docker Compose | Container lifecycle inspection and local multi-container stack |
-| **Orchestration** | Kubernetes Python Client | Pod management, deployment scaling, and rolling restarts |
-| **Infrastructure as Code** | HashiCorp Terraform CLI | Declarative multi-cloud provisioning with approval gates |
-| **Observability** | Prometheus, Grafana, Grafana Loki | PromQL Golden Signals and LogQL centralized log streams |
-| **Security Scanning** | Trivy CLI & Advisory Engine | Container vulnerability detection and CVE tracking |
-
----
-
-## 4. Repository Structure
+## 3. Repository Structure
 
 ```text
 Github_Monitoring/
 ├── backend/
+│   ├── alembic/             # Schema migrations (initial_schema covering 15 ORM tables)
+│   ├── alembic.ini
 │   ├── app/
-│   │   ├── api/v1/          # Endpoints: auth, docker, github, incidents, kubernetes, logs, monitoring, pipelines, projects, security, terraform
-│   │   ├── core/            # Database engine, JWT security, configuration settings
-│   │   ├── models/          # SQLAlchemy database models (23 relational entities)
-│   │   ├── schemas/         # Pydantic v2 validation models
-│   │   ├── services/        # SDK wrappers (Docker, K8s, Prometheus, Loki, Terraform, Security, Incident)
-│   │   └── main.py          # FastAPI application entrypoint and lifecycle events
-│   ├── tests/               # 27 automated unit and integration tests (100% pass rate)
-│   ├── Dockerfile           # Backend container specification
-│   └── requirements.txt     # Python dependencies
+│   │   ├── api/v1/          # 13 domain routers (71 paths / 81 OpenAPI operations)
+│   │   ├── api/deps.py      # Auth + get_writer_user RBAC dependency
+│   │   ├── core/            # config.py (CORS_ORIGIN_REGEX), database.py, governance.py, security.py
+│   │   ├── models/          # 15 SQLAlchemy ORM models
+│   │   ├── schemas/         # Pydantic v2 contracts
+│   │   └── services/        # Docker, K8s, Prometheus, Loki, Terraform, Security, Incident, Readiness
+│   ├── tests/               # 43 pytest integration, migration, security, and governance tests
+│   ├── Dockerfile           # Python 3.13-slim + Terraform CLI + Trivy CLI
+│   ├── vercel.json          # FastAPI serverless deployment config (`backend/` root directory)
+│   └── requirements.txt
 ├── frontend/
 │   ├── src/
-│   │   ├── components/      # Navbar, Sidebar, Protected Layout
-│   │   ├── context/         # AuthContext with JWT session persistence
-│   │   ├── pages/           # Dashboard, Projects, Pipelines, Containers, Kubernetes, Metrics, Dashboards, Logs, Terraform, Incidents, Security
-│   │   ├── services/        # Axios API client with bearer token interceptors
-│   │   └── App.jsx          # Route hierarchy and navigation
-│   ├── Dockerfile           # Multi-stage production container build
-│   ├── package.json
+│   │   ├── assets/fonts/    # Self-hosted variable WOFF2 fonts (Archivo, IBM Plex Sans, JetBrains Mono)
+│   │   ├── components/
+│   │   │   ├── ui/          # ModalDialog (<dialog>), ConfirmDialog, StatusPill, TabPanel, CodeBlock, MetricTile, WorkflowExplainer, TimeSeriesChart, HeartbeatStrip, CommandPalette
+│   │   │   └── ...          # Responsive Layout, Navbar, Sidebar
+│   │   ├── context/         # Event-driven AuthContext (live HTTP or Sandbox Demo)
+│   │   ├── pages/           # Landing, Login, Register, Dashboard, DeployWorkflow, Projects, ProjectDetail, Pipelines, PipelineDetail, Integrations, Containers, Kubernetes, Terraform, Metrics, Dashboards, Logs, Incidents, Security
+│   │   └── services/        # transport.js, sandboxAdapter.js, api.js
+│   ├── tests/e2e/           # Playwright browser smoke & 320px/1440px responsive suite
+│   ├── Dockerfile           # Multi-stage Vite build + nginx SPA server
+│   ├── vercel.json          # SPA rewrite rules for Vercel static deployment
 │   └── vite.config.js
-├── docker-compose.yml       # Full stack: Postgres, Backend, Frontend, Prometheus, Loki, Grafana
-├── Core.md                  # Comprehensive OpsPilot product requirements
-└── Plan.md                  # 8-Phase engineering delivery roadmap
+├── infra/monitoring/
+│   └── prometheus.yml       # Default self-scrape config for backend:8000/metrics
+├── .github/workflows/
+│   ├── ci.yml               # Automated pytest + Vite build CI
+│   └── release.yml          # Tagged GHCR image push + GitHub Release notes
+├── docker-compose.yml       # Postgres, Backend, Frontend, Prometheus, Loki, Grafana (local build)
+├── docker-compose.ghcr.yml  # Prebuilt GHCR image quickstart (no local Docker build required)
+├── docker-compose.docker-sock.yml # Opt-in host Docker socket mount override
+├── DESIGN.md                # Visual specification (Stark Black / Pure White / Electric Neon)
+├── PRODUCT.md               # Domain architecture & UX scope
+├── CONTRIBUTING.md          # Local development & PR guidelines
+├── CODE_OF_CONDUCT.md       # Contributor Covenant v2.1
+├── SECURITY.md              # Vulnerability disclosure & cryptographic notes
+└── LICENSE                  # MIT License
 ```
 
 ---
 
-## 5. Quick Start Instructions
+## 4. Quick Start Options
 
-### Option 1: Multi-Container Stack via Docker Compose (Recommended)
+### Option 1A: Docker Compose with Prebuilt GHCR Images (Fastest Self-Host)
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/ChirayuMarathe/Ops_Pilots.git
-   cd Ops_Pilots
-   ```
+Pull the published multi-arch images from GitHub Container Registry without building containers locally:
 
-2. Launch all services:
-   ```bash
-   docker compose up -d --build
-   ```
-
-3. Access the platform:
-   - **OpsPilot Web Console**: http://localhost:3000
-   - **FastAPI Interactive API Docs**: http://localhost:8000/api/v1/docs
-   - **Prometheus Metrics Console**: http://localhost:9090
-   - **Grafana Dashboards**: http://localhost:3001
-
----
-
-### Option 2: Local Development Setup
-
-#### 1. Backend Setup
 ```bash
+git clone https://github.com/ChirayuMarathe/Ops_Pilots.git
+cd Ops_Pilots
+docker compose -f docker-compose.ghcr.yml up -d
+
+# Optional: mount host Docker socket so container inspection is enabled
+docker compose -f docker-compose.ghcr.yml -f docker-compose.docker-sock.yml up -d
+```
+
+### Option 1B: Docker Compose Built from Local Source
+
+```bash
+git clone https://github.com/ChirayuMarathe/Ops_Pilots.git
+cd Ops_Pilots
+docker compose up -d --build
+
+# Optional: mount host Docker socket so container inspection is enabled
+docker compose -f docker-compose.yml -f docker-compose.docker-sock.yml up -d --build
+```
+
+Services started:
+- **OpsPilot Console**: http://localhost:3000
+- **FastAPI Swagger Docs**: http://localhost:8000/api/v1/docs
+- **FastAPI Prometheus Telemetry**: http://localhost:8000/metrics
+- **Prometheus**: http://localhost:9090 (pre-configured via `infra/monitoring/prometheus.yml`)
+- **Loki**: http://localhost:3100
+- **Grafana**: http://localhost:3001
+
+### Option 2: Local Development (Backend + Frontend + Alembic Migrations)
+
+```bash
+# 1. Backend
 cd backend
 python -m venv venv
-
-# Windows:
-.\venv\Scripts\activate
-# Linux/macOS:
-source venv/bin/activate
-
+# Windows PowerShell: .\venv\Scripts\Activate.ps1
+# macOS / Linux:      source venv/bin/activate
 pip install -r requirements.txt
+alembic upgrade head
 uvicorn app.main:app --reload --port 8000
-```
 
-#### 2. Frontend Setup
-```bash
+# 2. Frontend (separate terminal)
 cd frontend
 npm install
 npm run dev
 ```
-Open http://localhost:5173.
 
-#### 3. Run Automated Pytest Suite
+### Option 3: Full-Stack Vercel Deployment (`frontend/` + `backend/`) or Static Preview
+
+1. **Primary Frontend (`frontend/`):** Import the repository into Vercel with **Root Directory** set to `frontend` and **Framework Preset** set to `Vite` ([`frontend/vercel.json`](frontend/vercel.json) handles SPA routing for deep console links). Set `VITE_API_URL` if linking a FastAPI backend URL.
+2. **Backend API (`backend/`):** Optionally import a second Vercel project with **Root Directory** set to `backend` and **Framework Preset** set to `FastAPI` ([`backend/vercel.json`](backend/vercel.json)), plus `SECRET_KEY` and a managed Postgres `DATABASE_URL` / `POSTGRES_URL` (Vercel serverless falls back to `/tmp/opspilot.db` if no external Postgres URL is configured; `CORS_ORIGIN_REGEX` allows `https://*.vercel.app`).
+3. **Zero-Backend Sandbox Demo:** Without `VITE_API_URL` configured, open `/login` or click **Launch Sandbox Demo** on the home page to explore projects, CI/CD, Terraform approval gates, incidents, and vault workflows cleanly in the browser.
+
+---
+
+## 5. Running Verification Suites
+
 ```bash
+# Backend integration, Alembic migration, RBAC, encryption, and readiness tests (43 tests)
 backend\venv\Scripts\pytest -v backend/tests
-```
-All 27 automated unit and integration tests execute with a 100% pass rate:
-```text
-======================= 27 passed, 1 warning in 73.81s =======================
+
+# Frontend production build (Vite) & Playwright E2E smoke tests (1440px & 320px)
+npm --prefix frontend run build
+npm --prefix frontend run test:e2e
 ```
 
 ---
 
-## 6. Suggestions for Beginner DevOps Engineers
+## 6. Community & License
 
-When using OpsPilot or presenting this platform in technical interviews:
-1. **Explain the Shift to IDPs**: Explain how internal developer platforms reduce friction by providing developers with self-service provisioning within safe boundaries, rather than granting raw cluster admin credentials.
-2. **Highlight the Approval Gate Pattern**: Discuss why production Terraform workflows should never allow untracked, direct `apply` execution from code commits without human verification of the parsed plan diff.
-3. **Emphasize Empirical Evidence in Incident Triage**: Explain that OpsPilot correlates telemetry directly from Prometheus and Loki rather than guessing or hallucinating root causes.
-4. **Articulate Zero-Trust Principles**: Highlight how credentials in the Secrets Vault remain masked by default, and that every decryption is recorded in an immutable compliance audit trail.
-
----
-
-## 7. License
-Licensed under the [MIT License](LICENSE).
+- [MIT License](LICENSE)
+- [Contributing Guide](CONTRIBUTING.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Security Policy](SECURITY.md)
+- [Design System](DESIGN.md)

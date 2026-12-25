@@ -1,10 +1,11 @@
 from typing import List
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_writer_user
 from app.core.database import get_db
-from app.models import AuditLog, User
+from app.core.governance import record_audit
+from app.models import User
 from app.schemas.docker import (
     ContainerActionRequest,
     ContainerDetail,
@@ -61,20 +62,21 @@ def get_container_logs(
 def execute_container_action(
     container_id: str,
     payload: ContainerActionRequest,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(get_writer_user),
     db: Session = Depends(get_db),
 ):
     result = DockerService.execute_action(container_id, payload.action)
 
-    audit = AuditLog(
+    record_audit(
+        db,
         user_id=current_user.id,
         action=f"CONTAINER_{payload.action.upper()}",
         resource_type="Container",
         resource_id=container_id,
         details=f"Container '{result.get('name')}' executed action '{payload.action}' by user {current_user.username}.",
+        request=request,
     )
-    db.add(audit)
-    db.commit()
 
     return result
 

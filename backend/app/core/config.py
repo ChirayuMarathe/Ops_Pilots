@@ -1,14 +1,29 @@
 import os
+import tempfile
 from typing import List, Union
-from pydantic import AnyHttpUrl, field_validator
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _default_database_url() -> str:
+    """Resolve managed Postgres URLs on hosted platforms or writable /tmp SQLite on Vercel."""
+    for env_var in ("DATABASE_URL", "POSTGRES_URL", "POSTGRES_PRISMA_URL", "NEON_DATABASE_URL"):
+        candidate = os.environ.get(env_var, "").strip()
+        if candidate:
+            if candidate.startswith("postgres://"):
+                return "postgresql://" + candidate[len("postgres://"):]
+            return candidate
+    if os.environ.get("VERCEL"):
+        tmp_db = os.path.join(tempfile.gettempdir(), "opspilot.db").replace("\\", "/")
+        return f"sqlite:///{tmp_db}"
+    return "sqlite:///./opspilot.db"
 
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "OpsPilot"
     VERSION: str = "0.1.0"
     API_V1_STR: str = "/api/v1"
-    ENVIRONMENT: str = "development"
+    ENVIRONMENT: str = "production" if os.environ.get("VERCEL") else "development"
 
     # Security
     SECRET_KEY: str = "development-secret-key-change-in-production-opspilot-2026"
@@ -16,7 +31,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 24 hours
 
     # Database
-    DATABASE_URL: str = "sqlite:///./opspilot.db"
+    DATABASE_URL: str = _default_database_url()
 
     # Observability
     PROMETHEUS_URL: str = "http://localhost:9090"
@@ -30,6 +45,15 @@ class Settings(BaseSettings):
         "http://localhost:3000",
         "http://localhost:8000",
     ]
+    CORS_ORIGIN_REGEX: str = r"^https://[a-zA-Z0-9-]+\.vercel\.app$"
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def normalize_database_url(cls, v: Union[str, None]) -> str:
+        raw = str(v or "").strip() or _default_database_url()
+        if raw.startswith("postgres://"):
+            return "postgresql://" + raw[len("postgres://"):]
+        return raw
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
