@@ -76,8 +76,9 @@ Github_Monitoring/
 │   │   ├── models/          # 15 SQLAlchemy ORM models
 │   │   ├── schemas/         # Pydantic v2 contracts
 │   │   └── services/        # Docker, K8s, Prometheus, Loki, Terraform, Security, Incident, Readiness
-│   ├── tests/               # 42 pytest integration, migration, security, and governance tests
+│   ├── tests/               # 43 pytest integration, migration, security, and governance tests
 │   ├── Dockerfile           # Python 3.13-slim + Terraform CLI + Trivy CLI
+│   ├── vercel.json          # FastAPI serverless deployment config (`backend/` root directory)
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
@@ -100,7 +101,6 @@ Github_Monitoring/
 ├── docker-compose.yml       # Postgres, Backend, Frontend, Prometheus, Loki, Grafana (local build)
 ├── docker-compose.ghcr.yml  # Prebuilt GHCR image quickstart (no local Docker build required)
 ├── docker-compose.docker-sock.yml # Opt-in host Docker socket mount override
-├── vercel.json              # Root fallback SPA build configuration targeting frontend/dist
 ├── DESIGN.md                # Visual specification (Stark Black / Pure White / Electric Neon)
 ├── PRODUCT.md               # Domain architecture & UX scope
 ├── CONTRIBUTING.md          # Local development & PR guidelines
@@ -163,11 +163,11 @@ npm install
 npm run dev
 ```
 
-### Option 3: Static Frontend Preview (Vercel + Sandbox Demo)
+### Option 3: Full-Stack Vercel Deployment (`frontend/` + `backend/`) or Static Preview
 
-1. Import the repository into Vercel with **Root Directory** set to `frontend` and **Framework Preset** set to `Vite` (do **not** set Root Directory to `backend` or Framework to `FastAPI`—FastAPI requires Docker/VPS hosting rather than Vercel serverless functions; [`frontend/vercel.json`](frontend/vercel.json) handles SPA routing for deep console links, and root [`vercel.json`](vercel.json) guards root-directory imports).
-2. Set `VITE_API_URL` in Vercel environment variables if linking a self-hosted FastAPI instance (backend `CORS_ORIGIN_REGEX` matches `https://*.vercel.app`).
-3. Without a remote backend configured, open `/login` or click **Try Interactive Sandbox Demo** on the home page to explore projects, CI/CD, Terraform approval gates, incidents, and vault workflows cleanly in the browser.
+1. **Primary Frontend (`frontend/`):** Import the repository into Vercel with **Root Directory** set to `frontend` and **Framework Preset** set to `Vite` ([`frontend/vercel.json`](frontend/vercel.json) handles SPA routing for deep console links). Set `VITE_API_URL` if linking a FastAPI backend URL.
+2. **Backend API (`backend/`):** Optionally import a second Vercel project with **Root Directory** set to `backend` and **Framework Preset** set to `FastAPI` ([`backend/vercel.json`](backend/vercel.json)), plus `SECRET_KEY` and a managed Postgres `DATABASE_URL` / `POSTGRES_URL` (Vercel serverless falls back to `/tmp/opspilot.db` if no external Postgres URL is configured; `CORS_ORIGIN_REGEX` allows `https://*.vercel.app`).
+3. **Zero-Backend Sandbox Demo:** Without `VITE_API_URL` configured, open `/login` or click **Launch Sandbox Demo** on the home page to explore projects, CI/CD, Terraform approval gates, incidents, and vault workflows cleanly in the browser.
 
 ---
 
