@@ -22,53 +22,95 @@ import {
   Server,
   Lock,
   Database,
-  FileText,
   Webhook,
   Activity,
+  Cpu,
+  HardDrive,
+  Search,
+  Plus,
+  Minus,
 } from 'lucide-react';
 
-const CONSOLE_VIEWS = [
+const CANVAS_NODES = [
   {
-    id: 'projects',
-    label: 'Projects & Trace',
-    icon: FolderGit2,
-    breadcrumb: 'Job_AI / production',
-    actionHint: '/console/projects/job-ai',
+    id: 'job-ai-api',
+    name: 'job-ai-api',
+    kind: 'Application · FastAPI',
+    meta: 'ops-pilots-anuz.vercel.app',
+    status: 'Running',
+    tone: 'emerald',
+    icon: Box,
+    detail: 'Working-set RAM: 184.2 MB · /api/v1/health 200 OK',
   },
   {
-    id: 'deploy',
-    label: 'Guided Deploy',
-    icon: Rocket,
-    breadcrumb: 'Service Onboarding Flow',
-    actionHint: '/console/deploy',
-  },
-  {
-    id: 'pipelines',
-    label: 'CI/CD Pipelines',
+    id: 'ci-deploy',
+    name: 'ci-deploy.yml',
+    kind: 'Pipeline · Actions',
+    meta: 'Run #42 · 43 tests pass',
+    status: 'Passed',
+    tone: 'emerald',
     icon: GitBranch,
-    breadcrumb: 'Run #42 / deploy.yml',
-    actionHint: 'POST /api/v1/github/webhooks',
+    detail: 'POST /api/v1/github/webhooks verified via X-Hub-Signature-256 HMAC',
   },
   {
-    id: 'kubernetes',
-    label: 'Docker & K8s',
+    id: 'postgres-db',
+    name: 'opspilot-db',
+    kind: 'PostgreSQL 16',
+    meta: 'SELECT 1 verified',
+    status: 'Healthy',
+    tone: 'emerald',
+    icon: Database,
+    detail: '15 Alembic-managed SQLAlchemy tables · readiness probe online',
+  },
+  {
+    id: 'k8s-worker',
+    name: 'inference-worker',
+    kind: 'Kubernetes · Deployment',
+    meta: 'ns/production · 3/3 ready',
+    status: 'Running',
+    tone: 'emerald',
     icon: Layers,
-    breadcrumb: 'kind-control-plane / production',
-    actionHint: 'Working-set RAM + Pod Reasons',
+    detail: 'Surfaces real CrashLoopBackOff / waiting reasons and rolling restarts',
   },
   {
-    id: 'terraform',
-    label: 'Terraform Gate',
+    id: 'tf-staging',
+    name: 'job-ai-staging',
+    kind: 'Terraform · Workspace',
+    meta: '+1 add ~0 -0 (-out=tfplan)',
+    status: 'Gated 403',
+    tone: 'amber',
     icon: Binary,
-    breadcrumb: 'job-ai-staging / main.tf',
-    actionHint: 'HTTP 403 until approved',
+    detail: 'Apply and Destroy locked with HTTP 403 until explicit operator approval',
   },
   {
-    id: 'observability',
-    label: 'Telemetry & Vault',
-    icon: ShieldCheck,
-    breadcrumb: 'Subsystems + PromQL + enc:v1',
-    actionHint: 'GET /api/v1/dashboard/subsystems',
+    id: 'prometheus',
+    name: 'prometheus',
+    kind: 'Metrics · PromQL',
+    meta: '142.8 rps · p95 38.4ms',
+    status: 'Live Series',
+    tone: 'emerald',
+    icon: BarChart2,
+    detail: 'Explicit source: live | offline DTOs with rolling query_range curves',
+  },
+  {
+    id: 'loki-logs',
+    name: 'grafana-loki',
+    kind: 'Logs · LogQL',
+    meta: '{project="job-ai"}',
+    status: 'Streaming',
+    tone: 'emerald',
+    icon: Terminal,
+    detail: 'Structured LogStreamResult correlation tied directly to Incident War Room',
+  },
+  {
+    id: 'vault-trivy',
+    name: 'vault-scanner',
+    kind: 'enc:v1 · Trivy',
+    meta: '••••••••7890 · audited',
+    status: 'Verified',
+    tone: 'emerald',
+    icon: Lock,
+    detail: '16-byte nonce + HMAC-SHA256 CTR secrets + Trivy CVE source tracking',
   },
 ];
 
@@ -230,173 +272,196 @@ const WORKBENCH_LAYERS = [
   },
 ];
 
-const WORKFLOW_CAPABILITIES = [
-  {
-    group: 'Sources & Triggers',
-    items: [
-      {
-        title: 'Push to Deploy & Webhooks',
-        desc: 'Mandatory X-Hub-Signature-256 HMAC verification rejects unauthenticated webhook calls with HTTP 401.',
-      },
-      {
-        title: 'Guided Service Onboarding',
-        desc: 'Create project slug, CI/CD workflow, approval-gated HCL workspace, and masked secret in one flow.',
-      },
-      {
-        title: 'GitHub Actions Dispatch',
-        desc: 'Register workflows cleanly and inspect stage-by-stage completion telemetry.',
-      },
+const PIPELINE_TERMINAL_TABS = {
+  actions: {
+    label: 'GitHub Actions',
+    status: 'Passing · 43 specs',
+    lines: [
+      '12:04:01  webhook   X-Hub-Signature-256 HMAC verified for ref=main',
+      '12:04:04  dispatch  workflow=.github/workflows/ci.yml ref=main@4c23a62',
+      '12:04:19  pytest    43 passed in backend/tests (RBAC, Alembic, Terraform)',
+      '12:04:31  trivy     scanned opspilot-backend:v0.1.0 (0 critical, 0 high)',
+      '12:04:39  rollout   Job_AI staging -> 3/3 pods Ready (zero downtime)',
     ],
   },
-  {
-    group: 'Runtimes & Provisioning',
-    items: [
-      {
-        title: 'Docker Container Lifecycle',
-        desc: 'Inspect CPU, working-set RAM, masked env vars, and stream logs straight from docker.sock.',
-      },
-      {
-        title: 'Kubernetes Workloads',
-        desc: 'Surface waiting/terminated pod reasons, adjust replica scales, and execute rolling restarts.',
-      },
-      {
-        title: 'Approval-Gated Terraform',
-        desc: 'Plan diffs reset approvals on HCL edits and enforce human review before Apply or Destroy.',
-      },
+  docker: {
+    label: 'Docker Stats',
+    status: 'Working-Set',
+    lines: [
+      '12:05:01  socket    connected /var/run/docker.sock (API v1.46)',
+      '12:05:02  cgroups   mem_usage=334.2MB inactive_file=150.0MB -> working_set=184.2MB',
+      '12:05:03  redact    masked DATABASE_URL & GITHUB_TOKEN prior to serialization',
+      '12:05:05  metrics   cpu_percent=12.4% pids=18 restart_count=0 status=running',
     ],
   },
-  {
-    group: 'Telemetry & Compliance',
-    items: [
-      {
-        title: 'PromQL & LogQL Workbenches',
-        desc: 'Execute direct Prometheus and Loki queries with explicit live vs. offline source reporting.',
-      },
-      {
-        title: 'SRE Incident War Room',
-        desc: 'Correlate failing service alerts and track real MTTR across resolved outage timestamps.',
-      },
-      {
-        title: 'enc:v1 Vault & Trivy Scanner',
-        desc: 'Encrypt secrets with random 16-byte nonces, log plaintext reveals, bulk-import .env files, and inspect Trivy CVE grades.',
-      },
+  kubernetes: {
+    label: 'K8s Rollout',
+    status: 'ns/production',
+    lines: [
+      '12:06:01  cluster   context kind-opspilot (Kubernetes v1.31, 2 nodes Ready)',
+      '12:06:02  deploy    job-ai-deployment replicas=3/3 updated=3 available=3',
+      '12:06:04  probe     billing-worker-4f11c waiting_reason=CrashLoopBackOff (surfacing)',
+      '12:06:06  action    operator triggered rolling restart -> audit_log appended',
     ],
   },
-];
+};
 
-const FEATURE_PILLARS = [
+const RUNTIME_SANDBOX_TABS = {
+  terraform: {
+    label: 'terraform',
+    status: 'GATED 403',
+    lines: [
+      '$ terraform init && terraform plan -no-color -out=tfplan',
+      '✓ Workspace isolated at terraform_workspaces/job-ai-staging',
+      '✓ Parsed diff: +1 add · ~0 change · -0 destroy (tfplan locked)',
+      '$ POST /api/v1/terraform/workspaces/job-ai-staging/apply',
+      '✕ HTTP 403 Forbidden: operator approval required before apply/destroy',
+    ],
+    stats: [
+      { label: 'PLAN LOCK', value: '-out=tfplan' },
+      { label: 'ADD / CHG / DEL', value: '+1 ~0 -0' },
+      { label: 'APPROVAL', value: 'REQUIRED' },
+      { label: 'HCL EDIT', value: 'INVALIDATES' },
+    ],
+  },
+  subsystems: {
+    label: 'readiness',
+    status: 'CONCURRENT',
+    lines: [
+      '$ GET /api/v1/dashboard/subsystems',
+      '✓ database         online   SELECT 1 verified (SQLite / PostgreSQL)',
+      '✓ kubernetes       online   kind-opspilot (v1.31, 2 nodes)',
+      '✕ docker_engine    offline  mount /var/run/docker.sock to inspect',
+      '✕ prometheus       offline  run docker compose up -d prometheus',
+    ],
+    stats: [
+      { label: 'PROBE MODE', value: 'ASYNC' },
+      { label: 'SUBSYSTEMS', value: '7 CHECKED' },
+      { label: 'FAKE GREEN', value: '0%' },
+      { label: 'HINTS', value: 'INCLUDED' },
+    ],
+  },
+  trivy: {
+    label: 'trivy',
+    status: 'VERIFIED',
+    lines: [
+      '$ POST /api/v1/security/scan  {"image": "opspilot-backend:v0.1.0"}',
+      '✓ Trivy CLI v0.77.0 executed on container rootfs',
+      '✓ scan_source="trivy_cli" (distinct from advisory_fallback)',
+      '✓ critical=0 · high=0 · medium=1 · persisted to vulnerability_scans',
+    ],
+    stats: [
+      { label: 'SCAN SOURCE', value: 'trivy_cli' },
+      { label: 'CRITICAL', value: '0' },
+      { label: 'HIGH', value: '0' },
+      { label: 'AUDIT LOG', value: 'RECORDED' },
+    ],
+  },
+  vault: {
+    label: 'vault',
+    status: 'enc:v1',
+    lines: [
+      '$ POST /api/v1/security/secrets/import (bulk .env import)',
+      '✓ Derived enc_key & mac_key via SHA-256 + random 16-byte nonce',
+      '✓ Stored enc:v1 ciphertext + HMAC-SHA256 integrity tag',
+      '$ GET /api/v1/security/secrets -> returns masked "••••••••••••7890"',
+    ],
+    stats: [
+      { label: 'CIPHER', value: 'enc:v1' },
+      { label: 'NONCE', value: '16 BYTES' },
+      { label: 'VIEWER ROLE', value: '403 BLOCKED' },
+      { label: 'REVEAL', value: 'AUDITED' },
+    ],
+  },
+};
+
+const CONTRACT_TABS = [
   {
     id: 'trace',
-    tab: 'Per-Project Trace',
-    icon: FolderGit2,
-    heading: 'Follow a single repository across every runtime layer',
-    summary:
-      'Open any registered project slug (like job-ai) to trace linked CI/CD runs, matching Docker containers, Kubernetes pods, Terraform stacks, active incidents, scoped vault keys, and Loki logs in one workspace.',
-    bullets: [
-      'Slug-matched cross-layer discovery across Docker, Kubernetes, and Terraform',
-      'Direct environment scoping (production, staging, development) with webhook copy card',
-      'Honest runtime probes: offline daemons never fabricate green badges',
+    title: 'Per-Project Trace',
+    subtitle: 'Correlate pipelines, containers, K8s pods, Terraform, and logs under one slug.',
+    filename: 'GET /api/v1/projects/{id}',
+    command: 'curl -s https://ops-pilots-anuz.vercel.app/api/v1/health',
+    codeLines: [
+      '{',
+      '  "name": "Job_AI",',
+      '  "slug": "job-ai",',
+      '  "default_branch": "main",',
+      '  "correlated": {',
+      '    "pipelines": 1,',
+      '    "containers": ["job-ai-api (184.2 MB working-set)"],',
+      '    "deployments": ["job-ai-deployment (3/3 Ready)"],',
+      '    "terraform": ["job-ai-staging (+1 add, gated)"],',
+      '    "secrets_masked": 4',
+      '  }',
+      '}',
     ],
-    codeTitle: 'GET /api/v1/projects/{id}',
-    code: `{
-  "name": "Job_AI",
-  "slug": "job-ai",
-  "default_branch": "main",
-  "correlated": {
-    "pipelines": 1,
-    "containers": ["job-ai-api"],
-    "deployments": ["job-ai-deployment (3/3 Ready)"],
-    "terraform": ["job-ai-staging (planned)"]
-  }
-}`,
   },
   {
-    id: 'iac',
-    tab: 'Terraform Gate',
-    icon: Binary,
-    heading: 'Block unapproved infrastructure apply and destroy calls',
-    summary:
-      'Every Terraform workspace writes to an isolated directory. Plan output is parsed into exact add/change/destroy counts, and any edit to main.tf resets approval until an operator signs off.',
-    bullets: [
-      'Isolated workspace execution for init, validate, plan, apply, and destroy',
-      'HTTP 403 Forbidden enforced server-side when requires_approval is active',
-      'Full run history logs and state resource inspection per workspace',
+    id: 'terraform-contract',
+    title: 'Terraform 403 Gate',
+    subtitle: 'Server-enforced approval lock and HCL change invalidation for -out=tfplan.',
+    filename: 'POST /api/v1/terraform/workspaces/{id}/apply',
+    command: 'terraform plan -no-color -out=tfplan && terraform apply tfplan',
+    codeLines: [
+      '{',
+      '  "status_code": 403,',
+      '  "detail": "Terraform apply blocked: operator approval required.",',
+      '  "plan_artifact": "tfplan (locked to current main.tf)",',
+      '  "diff": { "add": 1, "change": 0, "destroy": 0 },',
+      '  "required_action": "POST /api/v1/terraform/workspaces/{id}/approve"',
+      '}',
     ],
-    codeTitle: 'POST /api/v1/terraform/workspaces/{id}/apply',
-    code: `{
-  "status_code": 403,
-  "detail": "Terraform apply blocked: Plan approval is required before applying infrastructure changes.",
-  "parsed_diff": { "add": 2, "change": 1, "destroy": 0 },
-  "gate": "POST /workspaces/{id}/approve required"
-}`,
   },
   {
-    id: 'k8s',
-    tab: 'Containers & K8s',
-    icon: Layers,
-    heading: 'Real container working-set metrics and Kubernetes pod reasons',
-    summary:
-      'Reads Docker stats from cgroups while subtracting inactive_file page cache, surfaces Kubernetes CrashLoopBackOff or waiting reasons directly, and executes live scaling or rolling restarts.',
-    bullets: [
-      'Docker working-set RAM calculation aligned with docker stats',
-      'Automatic sensitive environment variable masking before serialization',
-      'Live Kubernetes replica scaling and rolling rollout annotation patching',
+    id: 'observability-contract',
+    title: 'PromQL & Subsystems',
+    subtitle: 'Explicit source: live | offline DTO unions that never invent healthy badges.',
+    filename: 'GET /api/v1/dashboard/subsystems',
+    command: 'docker compose -f docker-compose.ghcr.yml up -d',
+    codeLines: [
+      '{',
+      '  "overall_status": "degraded",',
+      '  "online_count": 3,',
+      '  "total_count": 7,',
+      '  "subsystems": [',
+      '    { "id": "database", "status": "online" },',
+      '    { "id": "prometheus", "status": "offline", "setup_hint": "start prometheus" }',
+      '  ]',
+      '}',
     ],
-    codeTitle: 'GET /api/v1/kubernetes/pods?namespace=production',
-    code: `[
-  {
-    "name": "job-ai-deployment-7b89f899-9q2kx",
-    "phase": "Running",
-    "status": "Running",
-    "ready_containers": "1/1",
-    "restarts": 0,
-    "node": "kind-control-plane"
-  }
-]`,
   },
   {
-    id: 'sre',
-    tab: 'PromQL & War Room',
-    icon: Flame,
-    heading: 'Deterministic SRE correlation with explicit offline boundaries',
-    summary:
-      'MetricsSnapshot and LogStreamResult return explicit live or offline sources. When an incident is declared or an alert rule triggers, OpsPilot attaches real PromQL and LogQL context without fabricating metrics.',
-    bullets: [
-      'Concurrent subsystem probes across DB, Docker, K8s, Prometheus, Loki, Terraform, Trivy',
-      'Real resolved-timestamp MTTR tracking (0.0m when no resolved incidents exist)',
-      'Visual PromQL alert threshold builder tied directly to incident lifecycle transitions',
+    id: 'security-contract',
+    title: 'Vault enc:v1 & RBAC',
+    subtitle: 'Read-only viewer guards, owner isolation, and audited plaintext secret reveals.',
+    filename: 'POST /api/v1/security/secrets/{id}/reveal',
+    command: 'POST /api/v1/security/secrets/bulk-import',
+    codeLines: [
+      '{',
+      '  "key": "STRIPE_SECRET_KEY",',
+      '  "masked_in_list": "••••••••••••7890",',
+      '  "envelope": "enc:v1 (16-byte nonce + CTR + HMAC-SHA256)",',
+      '  "audit_action": "SECRET_REVEALED",',
+      '  "viewer_role_blocked": true',
+      '}',
     ],
-    codeTitle: 'GET /api/v1/dashboard/subsystems',
-    code: `{
-  "overall_status": "degraded",
-  "online_count": 3,
-  "total_count": 7,
-  "subsystems": [
-    { "id": "database", "status": "online" },
-    { "id": "prometheus", "status": "offline", "setup_hint": "docker compose up -d prometheus" }
-  ]
-}`,
   },
   {
-    id: 'security',
-    tab: 'Vault & Trivy',
-    icon: ShieldCheck,
-    heading: 'Authenticated secret vault and audited Trivy scanning',
-    summary:
-      'Secrets are encrypted at rest with per-record 16-byte nonces (enc:v1 HMAC-SHA256 CTR + integrity tag), masked in every list query, and audited on bulk .env import/export, reveal, or Trivy scan.',
-    bullets: [
-      'Read-only viewer role protection and cross-user resource ownership checks',
-      'Bulk KEY=VALUE .env import and audited .env bundle export per environment',
-      'Explicit trivy_cli vs advisory_fallback reporting on every container scan',
+    id: 'openapi-contract',
+    title: 'REST & OpenAPI v1',
+    subtitle: '71 REST paths and 81 OpenAPI operations across 13 modular FastAPI routers.',
+    filename: 'backend/app/api/v1/router.py',
+    command: 'open https://ops-pilots-anuz.vercel.app/api/v1/docs',
+    codeLines: [
+      'routers = [',
+      '  "auth", "dashboard", "projects", "github",',
+      '  "pipelines", "docker", "kubernetes", "terraform",',
+      '  "monitoring", "logs", "incidents", "security", "health"',
+      ']',
+      '# 15 SQLAlchemy models managed with Alembic',
+      '# Prometheus self-telemetry exposed at /metrics',
     ],
-    codeTitle: 'POST /api/v1/security/secrets/{id}/reveal',
-    code: `{
-  "key": "STRIPE_SECRET_KEY",
-  "masked_in_list": "••••••••••••7890",
-  "encryption": "enc:v1 (nonce + HMAC-SHA256 CTR + MAC)",
-  "audit_action": "SECRET_REVEALED",
-  "rbac": "writer role + owner verified"
-}`,
   },
 ];
 
@@ -411,25 +476,25 @@ const ARCHITECTURE_DIFF = [
     layer: 'Container & Cluster Orchestration',
     paas: 'Docker Engine, Compose stacks, SSH remote servers, or Docker Swarm',
     opspilot:
-      'Local Docker daemon telemetry + Kubernetes Deployments, Pods, Services, replica scaling & rolling restarts',
+      'Local Docker working-set RAM + Kubernetes Deployments, Pods, waiting reasons, scaling & rolling restarts',
   },
   {
     layer: 'Infrastructure Provisioning',
     paas: 'Server setup scripts, one-click app/DB templates, and S3 scheduled backups',
     opspilot:
-      'Isolated Terraform HCL workspaces with parsed diffs and server-enforced HTTP 403 approval gates',
+      'Isolated Terraform HCL workspaces with -out=tfplan locks and HTTP 403 approval gates',
   },
   {
     layer: 'Observability & Incident Triage',
-    paas: 'Server metrics, Sentinel charts, container logs, and webhook notifications',
+    paas: 'Server metrics, container logs, and webhook notifications',
     opspilot:
-      'PromQL range charts & Loki LogQL consoles, Grafana provisioning, alert builders, and Incident War Room',
+      'PromQL query_range charts & Loki LogQL consoles, Grafana provisioning, alert builders, and Incident War Room',
   },
   {
     layer: 'Governance & Static Demo',
     paas: 'Teams, RBAC roles, SSO providers, and SSH server access',
     opspilot:
-      'Centralized viewer/owner RBAC, enc:v1 .env vault, Trivy scan source tracking, and Vercel Sandbox Demo',
+      'Owner/viewer RBAC, enc:v1 .env vault, Trivy scan source tracking, and instant Vercel Sandbox Demo',
   },
 ];
 
@@ -450,7 +515,7 @@ const CopyBar = ({ command }) => {
     <button
       type="button"
       onClick={onCopy}
-      className="group inline-flex items-center gap-3 px-4 py-2 rounded-lg bg-[#0C0D12] border border-white/[0.09] hover:border-white/[0.22] transition-colors duration-150 font-mono text-xs text-[#B4BDC9] max-w-full"
+      className="group inline-flex items-center gap-3 px-4 py-2.5 rounded-lg bg-[#0C0D12] border border-white/[0.11] hover:border-white/[0.24] transition-colors duration-150 font-mono text-xs text-[#B4BDC9] max-w-full"
     >
       <span className="text-[#8B95A7] select-none">$</span>
       <span className="truncate text-white">{command}</span>
@@ -467,20 +532,25 @@ export const Landing = () => {
   const { enterSandboxDemo } = useAuth();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [activeConsoleTab, setActiveConsoleTab] = useState('projects');
-  const [activeLayerId, setActiveLayerId] = useState('runtime');
-  const [workbenchMode, setWorkbenchMode] = useState('live');
-  const [activePillarId, setActivePillarId] = useState('trace');
   const [launchingSandbox, setLaunchingSandbox] = useState(false);
+
+  const [activeCanvasTab, setActiveCanvasTab] = useState('canvas');
+  const [selectedNodeId, setSelectedNodeId] = useState('job-ai-api');
+  const [canvasZoom, setCanvasZoom] = useState(100);
   const [demoApproved, setDemoApproved] = useState(false);
 
-  const activeConsoleView =
-    CONSOLE_VIEWS.find((v) => v.id === activeConsoleTab) || CONSOLE_VIEWS[0];
-  const activeLayer =
-    WORKBENCH_LAYERS.find((l) => l.id === activeLayerId) || WORKBENCH_LAYERS[0];
+  const [activeTerminalTab, setActiveTerminalTab] = useState('actions');
+  const [activeLayerId, setActiveLayerId] = useState('runtime');
+  const [workbenchMode, setWorkbenchMode] = useState('live');
+  const [activeSandboxTab, setActiveSandboxTab] = useState('terraform');
+  const [activeContractId, setActiveContractId] = useState('trace');
+
+  const selectedNode = CANVAS_NODES.find((n) => n.id === selectedNodeId) || CANVAS_NODES[0];
+  const activeTerminal = PIPELINE_TERMINAL_TABS[activeTerminalTab] || PIPELINE_TERMINAL_TABS.actions;
+  const activeLayer = WORKBENCH_LAYERS.find((l) => l.id === activeLayerId) || WORKBENCH_LAYERS[0];
   const activeLayerTelemetry = activeLayer.states[workbenchMode];
-  const activePillar =
-    FEATURE_PILLARS.find((p) => p.id === activePillarId) || FEATURE_PILLARS[0];
+  const activeSandbox = RUNTIME_SANDBOX_TABS[activeSandboxTab] || RUNTIME_SANDBOX_TABS.terraform;
+  const activeContract = CONTRACT_TABS.find((c) => c.id === activeContractId) || CONTRACT_TABS[0];
 
   const handleSandboxLaunch = async (targetPath = '/console') => {
     setLaunchingSandbox(true);
@@ -493,11 +563,17 @@ export const Landing = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#050507] text-white">
-      {/* Hairline Sticky Navigation */}
+    <div
+      className="min-h-screen bg-[#050507] text-white"
+      style={{
+        backgroundImage:
+          'repeating-linear-gradient(90deg, rgba(255,255,255,0.014) 0px, rgba(255,255,255,0.014) 1px, transparent 1px, transparent 7px)',
+      }}
+    >
+      {/* Hairline Sticky Top Header */}
       <header className="sticky top-0 z-50 border-b border-white/[0.09] bg-[#050507]/95 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-8">
+          <div className="flex items-center gap-6">
             <Link to="/" className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-white text-[#050507] flex items-center justify-center">
                 <Terminal className="w-4 h-4 stroke-[2.25]" />
@@ -507,24 +583,26 @@ export const Landing = () => {
               </span>
             </Link>
 
+            <span className="hidden sm:inline text-white/20 font-mono text-sm select-none">/</span>
+
             <nav
               aria-label="Primary navigation"
-              className="hidden md:flex items-center gap-6 text-xs font-medium text-[#8B95A7]"
+              className="hidden md:flex items-center gap-5 text-xs font-medium text-[#8B95A7]"
             >
               <a href="#preview" className="hover:text-white transition-colors duration-150">
-                Console
+                Canvas
               </a>
               <a href="#workflow" className="hover:text-white transition-colors duration-150">
                 Workbench
+              </a>
+              <a href="#telemetry" className="hover:text-white transition-colors duration-150">
+                Telemetry
               </a>
               <a href="#features" className="hover:text-white transition-colors duration-150">
                 Contracts
               </a>
               <a href="#comparison" className="hover:text-white transition-colors duration-150">
                 Compare
-              </a>
-              <a href="#quickstart" className="hover:text-white transition-colors duration-150">
-                Self-Host
               </a>
             </nav>
           </div>
@@ -534,12 +612,12 @@ export const Landing = () => {
               href="https://github.com/ChirayuMarathe/Ops_Pilots"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0C0D12] border border-white/[0.09] hover:border-white/[0.22] text-xs font-medium text-[#B4BDC9] hover:text-white transition-colors duration-150"
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0C0D12] border border-white/[0.11] hover:border-white/[0.24] text-xs font-medium text-[#B4BDC9] hover:text-white transition-colors duration-150"
             >
               <Github className="w-3.5 h-3.5" />
               <span>GitHub</span>
               <span className="font-mono text-[10px] text-[#8B95A7] border-l border-white/10 pl-2">
-                MIT
+                MIT · v0.1.0
               </span>
             </a>
 
@@ -574,8 +652,9 @@ export const Landing = () => {
         {mobileMenuOpen && (
           <div className="md:hidden px-4 py-4 border-t border-white/[0.09] bg-[#0C0D12] space-y-2 text-xs">
             {[
-              { label: 'Console', href: '#preview' },
+              { label: 'Canvas', href: '#preview' },
               { label: 'Workbench', href: '#workflow' },
+              { label: 'Telemetry', href: '#telemetry' },
               { label: 'Contracts', href: '#features' },
               { label: 'Compare', href: '#comparison' },
               { label: 'Self-Host', href: '#quickstart' },
@@ -608,195 +687,247 @@ export const Landing = () => {
         )}
       </header>
 
-      {/* Hero Section with Hairline Structural Framing */}
-      <section className="pt-16 sm:pt-24 pb-16 px-4 sm:px-6 lg:px-8 border-b border-white/[0.09]">
-        <div className="max-w-4xl mx-auto text-center space-y-6">
-          <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-[-0.03em] text-white leading-[1.06]">
-            Self-hostable control plane for DevOps delivery and observability.
-          </h1>
+      {/* Architectural Column Container with Dashed Side Guides */}
+      <div className="max-w-7xl mx-auto border-x border-dashed border-white/[0.08]">
+        {/* Hero Section */}
+        <section className="pt-16 sm:pt-24 pb-16 px-4 sm:px-8 border-b border-white/[0.09]">
+          <div className="max-w-3xl mx-auto text-center space-y-6">
+            <h1 className="font-display text-4xl sm:text-5xl lg:text-[3.5rem] font-bold tracking-[-0.03em] text-white leading-[1.06]">
+              Self-hostable control plane for DevOps and observability.
+            </h1>
 
-          <p className="text-sm sm:text-base text-[#B4BDC9] max-w-2xl mx-auto leading-relaxed">
-            Trace every repository push through GitHub webhooks, container runtimes, Kubernetes
-            workloads, approval-gated Terraform workspaces, Prometheus metrics, Loki logs, and
-            an encrypted secret vault—running live or in an instant browser sandbox.
-          </p>
+            <p className="text-sm sm:text-base text-[#B4BDC9] max-w-2xl mx-auto leading-relaxed">
+              Manage GitHub webhooks, container runtimes, Kubernetes workloads, approval-gated
+              Terraform workspaces, Prometheus metrics, and Loki logs across all your services
+              in one unified platform.
+            </p>
 
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
-            <button
-              type="button"
-              onClick={() => handleSandboxLaunch('/console')}
-              disabled={launchingSandbox}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-white hover:bg-[#B4BDC9] text-[#050507] text-xs font-semibold transition-all duration-150 active:scale-[0.98]"
-            >
-              <Rocket className="w-3.5 h-3.5" />
-              <span>{launchingSandbox ? 'Opening Sandbox...' : 'Launch Sandbox Demo'}</span>
-            </button>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => handleSandboxLaunch('/console')}
+                disabled={launchingSandbox}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-white hover:bg-[#B4BDC9] text-[#050507] text-xs font-semibold transition-all duration-150 active:scale-[0.98]"
+              >
+                <span>{launchingSandbox ? 'Opening Sandbox...' : 'Launch Sandbox Demo'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
 
-            <a
-              href="#quickstart"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#0C0D12] hover:bg-[#14161F] border border-white/[0.14] text-white text-xs font-medium transition-colors duration-150"
-            >
-              <span>Self-Host Quickstart</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </a>
-          </div>
-
-          <div className="pt-2 flex justify-center">
-            <CopyBar command="git clone https://github.com/ChirayuMarathe/Ops_Pilots.git && cd Ops_Pilots && docker compose up -d --build" />
-          </div>
-        </div>
-
-        {/* Interactive Console Frame */}
-        <div id="preview" className="max-w-6xl mx-auto mt-14">
-          <div className="rounded-xl border border-white/[0.12] bg-[#0C0D12] overflow-hidden">
-            <div className="h-10 px-4 border-b border-white/[0.09] bg-[#14161F] flex items-center justify-between gap-4">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-white/20" />
-                <span className="w-2.5 h-2.5 rounded-full bg-white/20" />
-                <span className="w-2.5 h-2.5 rounded-full bg-white/20" />
-              </div>
-              <div className="font-mono text-[11px] text-[#B4BDC9] truncate">
-                opspilot · {activeConsoleView.breadcrumb}
-              </div>
-              <span className="font-mono text-[10px] text-[#8B95A7] hidden sm:inline tabular-nums">
-                Console Preview
-              </span>
+              <Link
+                to="/login"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#0C0D12] hover:bg-[#14161F] border border-white/[0.14] text-white text-xs font-medium transition-colors duration-150"
+              >
+                <span>Connect Backend / Sign In</span>
+              </Link>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 min-h-[390px]">
-              <div className="md:col-span-3 border-b md:border-b-0 md:border-r border-white/[0.09] bg-[#050507] p-3 flex flex-col justify-between">
-                <div className="space-y-1">
-                  <div className="px-2.5 py-2 mb-2 rounded-lg bg-[#0C0D12] border border-white/[0.09] flex items-center justify-between text-xs">
-                    <span className="font-medium text-white truncate">OpsPilot Core</span>
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 flex-shrink-0" />
-                  </div>
+            <div className="pt-2 flex justify-center">
+              <CopyBar command="docker compose -f docker-compose.ghcr.yml up -d" />
+            </div>
+          </div>
 
-                  {CONSOLE_VIEWS.map((view) => {
-                    const Icon = view.icon;
-                    const active = view.id === activeConsoleTab;
-                    return (
-                      <button
-                        key={view.id}
-                        type="button"
-                        onClick={() => setActiveConsoleTab(view.id)}
-                        className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs transition-colors duration-150 text-left ${
-                          active
-                            ? 'bg-[#14161F] text-[#00F0FF] border border-[#00F0FF]/40'
-                            : 'text-[#8B95A7] hover:text-white hover:bg-[#0C0D12] border border-transparent'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5 flex-shrink-0" />
-                        <span>{view.label}</span>
-                      </button>
-                    );
-                  })}
+          {/* Interactive Browser Frame + Dotted Topology Canvas */}
+          <div id="preview" className="max-w-6xl mx-auto mt-14">
+            <div className="rounded-xl border border-white/[0.12] bg-[#06070A] overflow-hidden shadow-2xl">
+              {/* Top Window Chrome */}
+              <div className="h-11 px-4 border-b border-white/[0.08] bg-[#0C0D12] flex items-center justify-between gap-4">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
                 </div>
 
-                <div className="hidden md:block pt-3 border-t border-white/[0.09] px-2 text-[11px] font-mono text-[#8B95A7]">
-                  Select any screen
+                <div className="hidden sm:block px-4 py-1 rounded-md bg-[#050507] border border-white/[0.08] font-mono text-[11px] text-[#B4BDC9] truncate">
+                  ops-pilots.vercel.app/console/projects/job-ai
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleSandboxLaunch('/console/projects/job-ai')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#14161F] hover:bg-[#1C1F2B] border border-white/[0.14] text-[11px] font-medium text-white transition-colors"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  <span>Try the demo</span>
+                </button>
               </div>
 
-              <div className="md:col-span-9 p-5 sm:p-6 bg-[#0C0D12] flex flex-col justify-between gap-6">
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.09]">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-display font-semibold text-base text-white">
-                      {activeConsoleView.breadcrumb}
-                    </span>
-                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#14161F] border border-white/[0.09] text-[#B4BDC9]">
-                      {activeConsoleView.actionHint}
-                    </span>
+              {/* Workspace Top Toolbar */}
+              <div className="px-4 sm:px-6 h-12 border-b border-white/[0.08] bg-[#050507] flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 text-xs font-mono overflow-x-auto">
+                  <div className="flex items-center gap-1.5 text-white font-semibold whitespace-nowrap">
+                    <Terminal className="w-3.5 h-3.5 text-[#00F0FF]" />
+                    <span>OpsPilot</span>
+                  </div>
+                  <span className="text-white/20">/</span>
+                  <span className="text-[#B4BDC9] whitespace-nowrap">Job_AI</span>
+                  <span className="text-white/20">/</span>
+                  <span className="text-[#8B95A7] whitespace-nowrap">production</span>
+
+                  <div className="hidden md:flex items-center gap-1 ml-4 border-l border-white/[0.08] pl-4">
+                    {[
+                      { id: 'canvas', label: 'Canvas' },
+                      { id: 'pipelines', label: 'Pipelines' },
+                      { id: 'terraform', label: 'Terraform Gate' },
+                      { id: 'observability', label: 'Readiness' },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setActiveCanvasTab(tab.id)}
+                        className={`px-2.5 py-1.5 text-xs font-sans transition-colors border-b-2 ${
+                          activeCanvasTab === tab.id
+                            ? 'text-white border-[#00F0FF] font-medium'
+                            : 'text-[#8B95A7] border-transparent hover:text-white'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <div className="hidden lg:flex items-center gap-2 px-3 py-1 rounded-md bg-[#0C0D12] border border-white/[0.08] text-[11px] font-mono text-[#8B95A7]">
+                    <Search className="w-3 h-3" />
+                    <span>Jump to service...</span>
+                    <kbd className="px-1.5 py-0.5 rounded bg-[#14161F] text-[10px] text-[#B4BDC9]">
+                      Ctrl K
+                    </kbd>
                   </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      handleSandboxLaunch(
-                        activeConsoleTab === 'deploy' ? '/console/deploy' : '/console'
-                      )
-                    }
-                    className="px-3.5 py-1.5 rounded-lg bg-white hover:bg-[#B4BDC9] text-[#050507] text-xs font-semibold transition-colors duration-150"
+                    onClick={() => handleSandboxLaunch('/console/deploy')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-white hover:bg-[#B4BDC9] text-[#050507] text-xs font-semibold transition-colors"
                   >
-                    Open {activeConsoleView.label}
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Create</span>
                   </button>
                 </div>
+              </div>
 
-                {activeConsoleTab === 'projects' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {[
-                      { name: 'job-ai-api', sub: 'FastAPI container · port 8000', icon: Box, status: 'emerald' },
-                      { name: 'inference-worker', sub: 'Kubernetes 3/3 Ready pods', icon: Layers, status: 'emerald' },
-                      { name: 'postgres-db', sub: 'postgres:16-alpine · healthy', icon: Database, status: 'emerald' },
-                      { name: 'job-ai-staging', sub: 'Terraform +1 to add (gated)', icon: Binary, status: 'amber' },
-                      { name: 'promql-loki', sub: '142.8 rps · 0.02% 5xx', icon: BarChart2, status: 'emerald' },
-                      { name: 'trivy-vault', sub: 'enc:v1 secrets · audited', icon: Lock, status: 'emerald' },
-                    ].map((svc) => {
-                      const SvcIcon = svc.icon;
-                      return (
-                        <div
-                          key={svc.name}
-                          className="p-4 rounded-xl bg-[#050507] border border-white/[0.09] flex flex-col justify-between gap-3"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-medium text-white truncate">{svc.name}</span>
-                            <div className="flex items-center gap-2">
-                              <SvcIcon className="w-3.5 h-3.5 text-[#8B95A7]" />
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full ${
-                                  svc.status === 'amber' ? 'bg-amber-400' : 'bg-emerald-400'
-                                }`}
-                              />
+              {/* Dotted Architectural Canvas Body */}
+              <div
+                className="p-5 sm:p-8 min-h-[420px] flex flex-col justify-between gap-6"
+                style={{
+                  backgroundImage: 'radial-gradient(rgba(255,255,255,0.085) 1px, transparent 1px)',
+                  backgroundSize: '20px 20px',
+                }}
+              >
+                {activeCanvasTab === 'canvas' && (
+                  <>
+                    <div
+                      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 transition-transform duration-150 origin-top"
+                      style={{
+                        transform: canvasZoom === 90 ? 'scale(0.96)' : 'scale(1)',
+                      }}
+                    >
+                      {CANVAS_NODES.map((node) => {
+                        const NodeIcon = node.icon;
+                        const active = node.id === selectedNodeId;
+                        return (
+                          <button
+                            key={node.id}
+                            type="button"
+                            onClick={() => setSelectedNodeId(node.id)}
+                            className={`text-left p-4 rounded-xl border transition-colors duration-150 space-y-3 ${
+                              active
+                                ? 'bg-[#14161F] border-[#00F0FF]/55'
+                                : 'bg-[#0C0D12]/95 border-white/[0.09] hover:border-white/[0.22]'
+                            }`}
+                          >
+                            <div className="flex items-start gap-2.5">
+                              <div className="w-7 h-7 rounded-lg bg-[#14161F] border border-white/[0.09] flex items-center justify-center flex-shrink-0">
+                                <NodeIcon
+                                  className={`w-3.5 h-3.5 ${
+                                    active ? 'text-[#00F0FF]' : 'text-[#B4BDC9]'
+                                  }`}
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-display font-semibold text-white truncate">
+                                  {node.name}
+                                </div>
+                                <div className="text-[10px] font-mono text-[#8B95A7] truncate">
+                                  {node.kind}
+                                </div>
+                              </div>
                             </div>
-                          </div>
-                          <div className="font-mono text-[11px] text-[#8B95A7] truncate tabular-nums">
-                            {svc.sub}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
 
-                {activeConsoleTab === 'deploy' && (
-                  <div className="space-y-3 text-xs">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 font-mono">
-                      {[
-                        'Select Blueprint',
-                        'Slug & Repo',
-                        'Pipeline + IaC Gate',
-                        'Live Stack Trace',
-                      ].map((stepLabel, idx) => (
-                        <div
-                          key={stepLabel}
-                          className={`p-3 rounded-xl border ${
-                            idx === 2
-                              ? 'bg-[#14161F] border-[#00F0FF]/45 text-white'
-                              : 'bg-[#050507] border-white/[0.09] text-[#8B95A7]'
-                          }`}
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+                              <span className="inline-flex items-center gap-1.5 text-[#B4BDC9]">
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${
+                                    node.tone === 'amber' ? 'bg-amber-400' : 'bg-emerald-400'
+                                  }`}
+                                />
+                                {node.status}
+                              </span>
+                            </div>
+
+                            <div className="pt-2 border-t border-white/[0.07] font-mono text-[10px] text-[#8B95A7] truncate tabular-nums">
+                              {node.meta}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Selected Node Diagnostic Strip & Canvas Zoom Controls */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                      <div className="inline-flex items-center rounded-lg bg-[#0C0D12] border border-white/[0.09] text-[11px] font-mono text-[#8B95A7] overflow-hidden tabular-nums">
+                        <button
+                          type="button"
+                          onClick={() => setCanvasZoom(90)}
+                          aria-label="Zoom out preview canvas"
+                          className="px-2.5 py-1.5 hover:bg-[#14161F] hover:text-white transition-colors"
                         >
-                          {stepLabel}
-                        </div>
-                      ))}
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="px-2.5 py-1.5 border-x border-white/[0.08] text-white">
+                          {canvasZoom}%
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setCanvasZoom(100)}
+                          aria-label="Reset preview canvas zoom"
+                          className="px-2.5 py-1.5 hover:bg-[#14161F] hover:text-white transition-colors"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+
+                      <div className="flex-1 min-w-[220px] max-w-2xl px-3.5 py-1.5 rounded-lg bg-[#0C0D12] border border-white/[0.09] font-mono text-[11px] text-[#B4BDC9] flex items-center justify-between gap-3 tabular-nums">
+                        <span className="truncate">
+                          <span className="text-[#00F0FF]">{selectedNode.name}</span> ·{' '}
+                          {selectedNode.detail}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleSandboxLaunch('/console/projects/job-ai')}
+                          className="text-white hover:text-[#00F0FF] whitespace-nowrap flex-shrink-0"
+                        >
+                          Trace -&gt;
+                        </button>
+                      </div>
+
+                      <span className="hidden xl:inline font-mono text-[10px] tracking-wider uppercase text-[#8B95A7]">
+                        Click node to inspect · Zero fake green badges
+                      </span>
                     </div>
-                    <div className="p-4 rounded-xl bg-[#050507] border border-white/[0.09] font-mono text-[11px] text-[#B4BDC9] space-y-1.5 tabular-nums">
-                      <div>[1] POST /api/v1/projects -&gt; /analytics-api persisted</div>
-                      <div>[2] POST /api/v1/pipelines -&gt; .github/workflows/deploy.yml dispatched</div>
-                      <div>[3] POST /api/v1/terraform/workspaces -&gt; requires_approval: true</div>
-                      <div>[4] Redirect -&gt; /console/projects/analytics-api</div>
-                    </div>
-                  </div>
+                  </>
                 )}
 
-                {activeConsoleTab === 'pipelines' && (
-                  <div className="space-y-2.5 font-mono text-xs">
+                {activeCanvasTab === 'pipelines' && (
+                  <div className="space-y-2.5 font-mono text-xs bg-[#0C0D12] p-5 rounded-xl border border-white/[0.09]">
                     {[
                       { stage: 'Run Tests (pytest -v)', detail: '43 tests verified', status: 'passed' },
-                      { stage: 'Build Container Image', detail: 'ghcr.io/opspilot/job-ai:v1.4.0', status: 'passed' },
-                      { stage: 'Security Scan (Trivy)', detail: 'CVE report + scan_source tracked', status: 'passed' },
+                      { stage: 'Build Container Image', detail: 'ghcr.io/chirayumarathe/opspilot-backend:v0.1.0', status: 'passed' },
+                      { stage: 'Security Scan (Trivy)', detail: 'Trivy v0.77.0 + scan_source tracked', status: 'passed' },
                       { stage: 'Kubernetes Rollout', detail: 'ns/production · 3/3 pods ready', status: 'passed' },
                     ].map((item) => (
                       <div
                         key={item.stage}
-                        className="p-3.5 rounded-xl bg-[#050507] border border-white/[0.09] flex flex-wrap items-center justify-between gap-2"
+                        className="p-3.5 rounded-lg bg-[#050507] border border-white/[0.08] flex flex-wrap items-center justify-between gap-2"
                       >
                         <span className="text-white">{item.stage}</span>
                         <div className="flex items-center gap-3 text-[11px]">
@@ -810,34 +941,9 @@ export const Landing = () => {
                   </div>
                 )}
 
-                {activeConsoleTab === 'kubernetes' && (
-                  <div className="rounded-xl border border-white/[0.09] bg-[#050507] overflow-hidden text-xs font-mono">
-                    <div className="grid grid-cols-4 px-4 py-2.5 border-b border-white/[0.09] text-[#8B95A7] text-[11px] uppercase">
-                      <span>Workload</span>
-                      <span>Ready</span>
-                      <span>Status</span>
-                      <span className="text-right">Node</span>
-                    </div>
-                    <div className="divide-y divide-white/[0.07]">
-                      <div className="grid grid-cols-4 px-4 py-3 text-white tabular-nums">
-                        <span className="truncate">job-ai-7b89f899-9q2kx</span>
-                        <span>1/1</span>
-                        <span className="text-emerald-400">Running</span>
-                        <span className="text-right text-[#8B95A7]">kind-control-plane</span>
-                      </div>
-                      <div className="grid grid-cols-4 px-4 py-3 text-white tabular-nums">
-                        <span className="truncate">billing-worker-4f11c</span>
-                        <span>0/1</span>
-                        <span className="text-rose-400">CrashLoopBackOff</span>
-                        <span className="text-right text-[#8B95A7]">kind-worker-1</span>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {activeConsoleTab === 'terraform' && (
-                  <div className="space-y-4 text-xs">
-                    <div className="p-4 rounded-xl bg-[#050507] border border-white/[0.09] flex flex-wrap items-center justify-between gap-3">
+                {activeCanvasTab === 'terraform' && (
+                  <div className="space-y-4 text-xs bg-[#0C0D12] p-5 rounded-xl border border-white/[0.09]">
+                    <div className="p-4 rounded-lg bg-[#050507] border border-white/[0.09] flex flex-wrap items-center justify-between gap-3">
                       <div className="font-mono space-y-1 tabular-nums">
                         <div className="text-white">
                           Plan Diff: <span className="text-emerald-400">+1 add</span> ·{' '}
@@ -846,7 +952,7 @@ export const Landing = () => {
                         </div>
                         <div className="text-[#8B95A7] text-[11px]">
                           {demoApproved
-                            ? 'Plan approved by operator. Apply & Destroy unlocked.'
+                            ? 'Plan approved by operator. Apply & Destroy unlocked (-out=tfplan).'
                             : 'Apply & Destroy return HTTP 403 until operator approves.'}
                         </div>
                       </div>
@@ -862,7 +968,7 @@ export const Landing = () => {
                         {demoApproved ? 'Approved (Reset)' : 'Simulate Plan Approval'}
                       </button>
                     </div>
-                    <pre className="p-3.5 rounded-xl bg-[#050507] border border-white/[0.09] font-mono text-[11px] text-[#E2E8F0] overflow-x-auto overscroll-contain">
+                    <pre className="p-3.5 rounded-lg bg-[#050507] border border-white/[0.09] font-mono text-[11px] text-[#E2E8F0] overflow-x-auto overscroll-contain">
 {`resource "local_file" "job_ai_env" {
   filename = "\${path.module}/job_ai.env"
   content  = "APP_ENV=staging\\nPORT=8000"
@@ -871,17 +977,17 @@ export const Landing = () => {
                   </div>
                 )}
 
-                {activeConsoleTab === 'observability' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
+                {activeCanvasTab === 'observability' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono bg-[#0C0D12] p-5 rounded-xl border border-white/[0.09]">
                     {[
                       { name: 'Metadata Store', status: 'online', detail: 'SELECT 1 verified' },
                       { name: 'Docker Engine SDK', status: 'offline', detail: 'Attach /var/run/docker.sock' },
-                      { name: 'Kubernetes Client', status: 'online', detail: 'kind-opspilot (1 node)' },
+                      { name: 'Kubernetes Client', status: 'online', detail: 'kind-opspilot (2 nodes)' },
                       { name: 'Secrets Vault', status: 'online', detail: 'enc:v1 nonce + HMAC tag' },
                     ].map((sub) => (
                       <div
                         key={sub.name}
-                        className="p-3.5 rounded-xl bg-[#050507] border border-white/[0.09] flex items-center justify-between gap-2"
+                        className="p-3.5 rounded-lg bg-[#050507] border border-white/[0.09] flex items-center justify-between gap-2"
                       >
                         <div>
                           <div className="text-white font-sans font-medium">{sub.name}</div>
@@ -900,401 +1006,842 @@ export const Landing = () => {
                     ))}
                   </div>
                 )}
-
-                <div className="pt-3 border-t border-white/[0.09] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#8B95A7]">
-                  <span>Click any view in the console sidebar to preview</span>
-                  <span>No synthetic green lights when daemons are offline</span>
-                </div>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Interactive 5-Layer Control-Plane Workbench */}
-      <section
-        id="workflow"
-        className="py-16 lg:py-24 px-4 sm:px-6 lg:px-8 border-b border-white/[0.09] bg-[#0C0D12]"
-      >
-        <div className="max-w-6xl mx-auto space-y-8">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-            <div className="max-w-2xl space-y-2">
-              <h2 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight">
-                Interactive 5-Layer Control-Plane Workbench
-              </h2>
-              <p className="text-sm text-[#B4BDC9] leading-relaxed">
-                Click any stage from Git push to incident compliance, and switch telemetry states to
-                inspect real endpoint contracts in healthy and degraded conditions.
-              </p>
-            </div>
-
-            <div className="inline-flex rounded-lg bg-[#050507] border border-white/[0.09] p-1 self-start md:self-auto">
+        {/* Ecosystem & Readiness Trust Bar */}
+        <section className="py-10 px-4 sm:px-8 border-b border-white/[0.09] bg-[#07080C]">
+          <div className="max-w-5xl mx-auto text-center space-y-6">
+            <p className="text-xs font-mono text-[#8B95A7]">
+              Built for student builders and production platform teams using open-source cloud tooling
+            </p>
+            <div className="flex flex-wrap justify-center gap-3 items-center text-xs font-mono text-[#B4BDC9]">
               {[
-                { id: 'live', label: 'Healthy Live State' },
-                { id: 'degraded', label: 'Degraded / Offline State' },
-              ].map((mode) => (
-                <button
-                  key={mode.id}
-                  type="button"
-                  onClick={() => setWorkbenchMode(mode.id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-mono transition-colors duration-150 ${
-                    workbenchMode === mode.id
-                      ? mode.id === 'live'
-                        ? 'bg-[#00F0FF] text-[#050507] font-semibold'
-                        : 'bg-amber-400 text-[#050507] font-semibold'
-                      : 'text-[#8B95A7] hover:text-white'
-                  }`}
-                >
-                  {mode.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-white/[0.09] bg-[#050507] overflow-hidden">
-            {/* Horizontal 5-Layer Hairline Selector Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.09] border-b border-white/[0.09]">
-              {WORKBENCH_LAYERS.map((layer, index) => {
-                const Icon = layer.icon;
-                const isSelected = layer.id === activeLayerId;
+                { label: 'FastAPI · SQLAlchemy', icon: Terminal },
+                { label: 'Docker SDK', icon: Box },
+                { label: 'Kubernetes', icon: Layers },
+                { label: 'Terraform Gate', icon: Binary },
+                { label: 'Prometheus · Loki', icon: BarChart2 },
+                { label: 'Trivy · enc:v1 Vault', icon: ShieldCheck },
+              ].map((tech) => {
+                const TechIcon = tech.icon;
                 return (
-                  <button
-                    key={layer.id}
-                    type="button"
-                    onClick={() => setActiveLayerId(layer.id)}
-                    className={`p-4 text-left transition-colors duration-150 flex items-center justify-between gap-2 ${
-                      isSelected
-                        ? 'bg-[#14161F] text-white'
-                        : 'bg-[#050507] text-[#B4BDC9] hover:bg-[#0C0D12]'
-                    }`}
+                  <div
+                    key={tech.label}
+                    className="inline-flex items-center gap-2 py-2 px-3.5 rounded-lg border border-white/[0.08] bg-[#0C0D12] whitespace-nowrap"
                   >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2">
-                        <Icon
-                          className={`w-4 h-4 flex-shrink-0 ${
-                            isSelected ? 'text-[#00F0FF]' : 'text-[#8B95A7]'
-                          }`}
-                        />
-                        <span className="font-display font-semibold text-xs truncate">
-                          {layer.label}
-                        </span>
-                      </div>
-                      <div className="font-mono text-[10px] text-[#8B95A7] truncate">
-                        {layer.subtitle}
-                      </div>
-                    </div>
-                    {index < WORKBENCH_LAYERS.length - 1 && (
-                      <ArrowRight
-                        className={`w-3.5 h-3.5 flex-shrink-0 hidden lg:block ${
-                          isSelected ? 'text-[#00F0FF]' : 'text-[#8B95A7]/50'
-                        }`}
-                      />
-                    )}
-                  </button>
+                    <TechIcon className="w-3.5 h-3.5 text-[#8B95A7] flex-shrink-0" />
+                    <span>{tech.label}</span>
+                  </div>
                 );
               })}
             </div>
+          </div>
+        </section>
 
-            {/* Active Layer Telemetry Panel */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.09]">
-              <div className="lg:col-span-5 p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-[#00F0FF]">{activeLayer.endpoint}</span>
-                  <span
-                    className={`px-2 py-0.5 rounded font-mono text-[10px] uppercase border ${
-                      workbenchMode === 'live'
-                        ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                        : 'bg-amber-500/10 text-amber-300 border-amber-500/30'
-                    }`}
-                  >
-                    {activeLayerTelemetry.status}
-                  </span>
-                </div>
-
-                <div className="space-y-1.5">
-                  <h3 className="font-display text-lg font-semibold text-white">
-                    {activeLayerTelemetry.summary}
-                  </h3>
-                  <p className="text-xs text-[#B4BDC9] leading-relaxed">{activeLayer.rule}</p>
-                </div>
-
-                <div className="pt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleSandboxLaunch('/console')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white hover:bg-[#B4BDC9] text-[#050507] text-xs font-semibold transition-colors duration-150"
-                  >
-                    <span>Test in Live Sandbox</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+        {/* Split Section 1: Push code. Trace every stage. */}
+        <section className="py-16 lg:py-24 px-4 sm:px-8 border-b border-white/[0.09]">
+          <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            <div className="lg:col-span-6 space-y-6">
+              <div className="space-y-3">
+                <h2 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight leading-[1.1]">
+                  Push code.
+                  <br />
+                  Trace every stage.
+                </h2>
+                <p className="text-sm text-[#B4BDC9] leading-relaxed max-w-lg">
+                  Connect repositories with signed HMAC-SHA256 webhooks, dispatch GitHub Actions
+                  workflows, inspect real container working-set memory, and correlate Kubernetes
+                  rollouts in one project workspace.
+                </p>
               </div>
 
-              <div className="lg:col-span-7 bg-[#0C0D12] p-5 flex flex-col justify-between gap-3">
-                <div className="flex items-center justify-between text-[11px] font-mono text-[#8B95A7]">
-                  <span>Telemetry Response Snapshot</span>
-                  <span>
-                    {workbenchMode === 'live' ? 'source: live' : 'honest degraded boundary'}
-                  </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5 pt-2">
+                {[
+                  {
+                    title: 'Signed Webhooks',
+                    desc: 'Enforces X-Hub-Signature-256 verification and returns HTTP 401 on invalid payloads.',
+                  },
+                  {
+                    title: 'Docker Working-Set RAM',
+                    desc: 'Subtracts cgroup v2 inactive_file / v1 cache pages to match docker stats.',
+                  },
+                  {
+                    title: 'Kubernetes Diagnostics',
+                    desc: 'Surfaces CrashLoopBackOff waiting reasons and executes rolling restarts cleanly.',
+                  },
+                  {
+                    title: 'Dual Transport Mode',
+                    desc: 'Connect live FastAPI + PostgreSQL or inspect every flow in browser Sandbox Mode.',
+                  },
+                ].map((item) => (
+                  <div key={item.title} className="space-y-1">
+                    <div className="text-xs font-display font-semibold text-white">{item.title}</div>
+                    <p className="text-xs text-[#8B95A7] leading-relaxed">{item.desc}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-2 space-y-2.5">
+                <div className="text-[11px] font-mono text-[#8B95A7]">Integrated runtime adapters</div>
+                <div className="flex flex-wrap gap-2">
+                  {[Github, Box, Layers, Binary, BarChart2, Flame, ShieldCheck, Server].map(
+                    (StackIcon, idx) => (
+                      <div
+                        key={idx}
+                        className="w-8 h-8 rounded-md bg-[#0C0D12] border border-white/[0.09] flex items-center justify-center text-[#B4BDC9]"
+                      >
+                        <StackIcon className="w-3.5 h-3.5" />
+                      </div>
+                    )
+                  )}
                 </div>
-                <pre className="p-4 rounded-lg bg-[#050507] border border-white/[0.09] font-mono text-xs text-[#E2E8F0] overflow-x-auto overscroll-contain leading-relaxed tabular-nums">
-                  {activeLayerTelemetry.payload}
-                </pre>
+              </div>
+            </div>
+
+            {/* Right Interactive Terminal Preview Card */}
+            <div className="lg:col-span-6">
+              <div className="rounded-xl border border-white/[0.11] bg-[#0C0D12] overflow-hidden">
+                <div className="px-4 py-3 border-b border-white/[0.08] bg-[#14161F] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 font-mono text-xs text-white">
+                    <span>Pipeline · job-ai</span>
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-300">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                      {activeTerminal.status}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSandboxLaunch('/console/pipelines')}
+                    className="px-2.5 py-1 rounded bg-[#050507] border border-white/[0.12] hover:border-white/[0.26] text-[11px] font-mono text-[#B4BDC9] hover:text-white transition-colors"
+                  >
+                    Open Pipelines
+                  </button>
+                </div>
+
+                <div className="px-4 pt-3 border-b border-white/[0.08] flex gap-1.5 bg-[#050507]">
+                  {Object.entries(PIPELINE_TERMINAL_TABS).map(([key, tab]) => {
+                    const active = key === activeTerminalTab;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setActiveTerminalTab(key)}
+                        className={`px-3 py-1.5 text-xs font-mono rounded-t-md border border-b-0 transition-colors ${
+                          active
+                            ? 'bg-white text-[#050507] border-white font-semibold'
+                            : 'bg-[#0C0D12] text-[#8B95A7] border-white/[0.08] hover:text-white'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="p-5 bg-[#050507] font-mono text-xs leading-relaxed text-[#B4BDC9] space-y-2 min-h-[210px] tabular-nums">
+                  {activeTerminal.lines.map((line) => (
+                    <div key={line} className="truncate">
+                      {line}
+                    </div>
+                  ))}
+                  <div className="inline-block w-2 h-3.5 bg-white/80 align-middle" />
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Hairline Capabilities Grid */}
-      <section className="py-16 lg:py-20 px-4 sm:px-6 lg:px-8 border-b border-white/[0.09]">
-        <div className="max-w-6xl mx-auto space-y-10">
-          <div className="max-w-2xl space-y-2">
-            <h2 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight">
-              Everything required to operate and audit workloads
-            </h2>
-            <p className="text-sm text-[#B4BDC9] leading-relaxed">
-              Designed so new builders see clear causal explanations at every step while platform
-              engineers retain strict RBAC, plan gates, and audit compliance.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 border border-white/[0.09] rounded-xl overflow-hidden divide-y lg:divide-y-0 lg:divide-x divide-white/[0.09] bg-[#0C0D12]">
-            {WORKFLOW_CAPABILITIES.map((column) => (
-              <div key={column.group} className="flex flex-col">
-                <div className="px-5 py-3.5 border-b border-white/[0.09] bg-[#14161F] font-mono text-xs font-medium text-white">
-                  {column.group}
+        {/* Split Section 2 (Flipped): Interactive 5-Layer Control-Plane Workbench */}
+        <section id="workflow" className="py-16 lg:py-24 px-4 sm:px-8 border-b border-white/[0.09] bg-[#07080C]">
+          <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            {/* Left Interactive 5-Layer Telemetry Panel */}
+            <div className="lg:col-span-6 order-2 lg:order-1">
+              <div className="rounded-xl border border-white/[0.11] bg-[#0C0D12] overflow-hidden">
+                <div className="px-4 py-3 border-b border-white/[0.08] bg-[#14161F] flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-[#B4BDC9]">
+                    Control-Plane Trace
+                  </span>
+                  <div className="inline-flex rounded-md bg-[#050507] border border-white/[0.09] p-0.5">
+                    {[
+                      { id: 'live', label: 'Healthy Live State' },
+                      { id: 'degraded', label: 'Degraded / Offline State' },
+                    ].map((mode) => (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => setWorkbenchMode(mode.id)}
+                        className={`px-2.5 py-1 rounded text-[11px] font-mono transition-colors ${
+                          workbenchMode === mode.id
+                            ? mode.id === 'live'
+                              ? 'bg-[#00F0FF] text-[#050507] font-semibold'
+                              : 'bg-amber-400 text-[#050507] font-semibold'
+                            : 'text-[#8B95A7] hover:text-white'
+                        }`}
+                      >
+                        {mode.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="divide-y divide-white/[0.08] flex-1">
-                  {column.items.map((item) => (
-                    <div key={item.title} className="p-5 space-y-1.5">
-                      <h3 className="text-sm font-display font-semibold text-white">{item.title}</h3>
-                      <p className="text-xs text-[#8B95A7] leading-relaxed">{item.desc}</p>
+
+                {/* 5 Clickable Layer Selectors */}
+                <div className="p-3 border-b border-white/[0.08] grid grid-cols-2 sm:grid-cols-3 gap-1.5 bg-[#050507]">
+                  {WORKBENCH_LAYERS.map((layer) => {
+                    const LayerIcon = layer.icon;
+                    const active = layer.id === activeLayerId;
+                    return (
+                      <button
+                        key={layer.id}
+                        type="button"
+                        onClick={() => setActiveLayerId(layer.id)}
+                        className={`px-3 py-2 rounded-lg text-left border transition-colors flex items-center gap-2 ${
+                          active
+                            ? 'bg-[#14161F] border-[#00F0FF]/50 text-white'
+                            : 'bg-[#0C0D12] border-white/[0.07] text-[#8B95A7] hover:text-white'
+                        }`}
+                      >
+                        <LayerIcon
+                          className={`w-3.5 h-3.5 flex-shrink-0 ${
+                            active ? 'text-[#00F0FF]' : 'text-[#8B95A7]'
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-display font-semibold truncate">
+                            {layer.label}
+                          </div>
+                          <div className="text-[10px] font-mono text-[#8B95A7] truncate">
+                            {layer.subtitle}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Active Layer Contract + Response */}
+                <div className="p-4 sm:p-5 space-y-3 bg-[#0C0D12]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-xs text-[#00F0FF] break-all">
+                      {activeLayer.endpoint}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded font-mono text-[10px] uppercase border ${
+                        workbenchMode === 'live'
+                          ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                          : 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                      }`}
+                    >
+                      {activeLayerTelemetry.status}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="text-xs font-medium text-white">
+                      {activeLayerTelemetry.summary}
+                    </div>
+                    <div className="text-[11px] text-[#8B95A7]">{activeLayer.rule}</div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[10px] font-mono text-[#8B95A7] pt-1">
+                    <span>Response Contract</span>
+                    <span>
+                      {workbenchMode === 'live' ? 'source: live' : 'honest degraded boundary'}
+                    </span>
+                  </div>
+
+                  <pre className="p-3.5 rounded-lg bg-[#050507] border border-white/[0.08] font-mono text-[11px] text-[#E2E8F0] overflow-x-auto overscroll-contain leading-relaxed tabular-nums">
+                    {activeLayerTelemetry.payload}
+                  </pre>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Description Column */}
+            <div className="lg:col-span-6 order-1 lg:order-2 space-y-6">
+              <div className="space-y-3">
+                <h2 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight leading-[1.1]">
+                  Every layer traced from push to incident audit.
+                </h2>
+                <p className="text-sm text-[#B4BDC9] leading-relaxed max-w-lg">
+                  OpsPilot never fakes healthy telemetry when Prometheus, Loki, Docker, or Kubernetes
+                  daemons are offline. Toggle between live and degraded states on the left to inspect
+                  real response boundaries.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5 pt-2">
+                {[
+                  {
+                    title: 'Zero Fake Green Badges',
+                    desc: 'Observability DTOs surface explicit live vs. offline states with setup hints.',
+                  },
+                  {
+                    title: 'Viewer & Owner RBAC',
+                    desc: 'Enforces read-only viewer isolation and owner checks across all routers.',
+                  },
+                  {
+                    title: 'Single-Slug Drilldown',
+                    desc: 'Inspect pipelines, containers, pods, Terraform, and logs under /projects/:slug.',
+                  },
+                  {
+                    title: 'Immutable Audit Trail',
+                    desc: 'Webhook rejections, reveals, and infrastructure mutations record request metadata.',
+                  },
+                ].map((item) => (
+                  <div key={item.title} className="space-y-1">
+                    <div className="text-xs font-display font-semibold text-white">{item.title}</div>
+                    <p className="text-xs text-[#8B95A7] leading-relaxed">{item.desc}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-2 flex flex-wrap items-center gap-2 text-xs font-mono">
+                {[
+                  { label: 'Projects Trace', path: '/console/projects/job-ai' },
+                  { label: 'Guided Deploy', path: '/console/deploy' },
+                  { label: 'Incidents War Room', path: '/console/incidents' },
+                ].map((linkItem) => (
+                  <button
+                    key={linkItem.path}
+                    type="button"
+                    onClick={() => handleSandboxLaunch(linkItem.path)}
+                    className="px-3 py-1.5 rounded-md bg-[#0C0D12] border border-white/[0.11] hover:border-white/[0.26] text-[#B4BDC9] hover:text-white transition-colors"
+                  >
+                    {linkItem.label} -&gt;
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Split Section 3: Approval-Gated Runtime & Readiness Probes */}
+        <section className="py-16 lg:py-24 px-4 sm:px-8 border-b border-white/[0.09]">
+          <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            <div className="lg:col-span-6 space-y-6">
+              <div className="space-y-3">
+                <h2 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight leading-[1.1]">
+                  Gate Terraform applies.
+                  <br />
+                  Verify host readiness.
+                </h2>
+                <p className="text-sm text-[#B4BDC9] leading-relaxed max-w-lg">
+                  Every Terraform workspace locks a binary <code className="text-white">-out=tfplan</code>{' '}
+                  artifact, requires operator sign-off before Apply or Destroy, and automatically
+                  invalidates approvals whenever <code className="text-white">main.tf</code> changes.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5 pt-2">
+                {[
+                  {
+                    title: 'Plan Artifact Locking',
+                    desc: 'Applies consume the approved workspace tfplan binary to prevent configuration drift.',
+                  },
+                  {
+                    title: 'Async Probe Matrix',
+                    desc: 'Concurrently checks DB, Docker, Kubernetes, Prometheus, Loki, Terraform, and Trivy.',
+                  },
+                  {
+                    title: 'Authenticated enc:v1 Vault',
+                    desc: 'Per-record 16-byte nonces with HMAC-SHA256 integrity checks and bulk .env export.',
+                  },
+                  {
+                    title: 'Trivy Source Provenance',
+                    desc: 'Distinguishes real trivy_cli execution results from advisory_fallback guidance.',
+                  },
+                ].map((item) => (
+                  <div key={item.title} className="space-y-1">
+                    <div className="text-xs font-display font-semibold text-white">{item.title}</div>
+                    <p className="text-xs text-[#8B95A7] leading-relaxed">{item.desc}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleSandboxLaunch('/console/infrastructure/terraform')}
+                  className="inline-flex items-center gap-2 text-xs font-mono text-white hover:text-[#00F0FF] transition-colors"
+                >
+                  <span>Inspect Terraform Workspaces in Sandbox</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-6">
+              <div className="rounded-xl border border-white/[0.11] bg-[#0C0D12] overflow-hidden">
+                <div className="px-4 py-3 border-b border-white/[0.08] bg-[#14161F] flex items-center justify-between gap-2 font-mono text-xs">
+                  <span className="text-white">Runtime · {activeSandbox.label}</span>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] text-[#A3E635]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#A3E635]" />
+                    {activeSandbox.status}
+                  </span>
+                </div>
+
+                <div className="px-4 py-2 border-b border-white/[0.08] bg-[#050507] flex flex-wrap gap-1.5">
+                  {Object.entries(RUNTIME_SANDBOX_TABS).map(([key, tab]) => {
+                    const active = key === activeSandboxTab;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setActiveSandboxTab(key)}
+                        className={`px-2.5 py-1 rounded text-xs font-mono transition-colors ${
+                          active
+                            ? 'bg-[#14161F] text-[#00F0FF] border border-[#00F0FF]/45'
+                            : 'text-[#8B95A7] hover:text-white border border-transparent'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="p-5 bg-[#050507] font-mono text-xs text-[#B4BDC9] space-y-2 min-h-[180px] tabular-nums">
+                  {activeSandbox.lines.map((line) => (
+                    <div
+                      key={line}
+                      className={
+                        line.startsWith('✕')
+                          ? 'text-amber-300'
+                          : line.startsWith('✓')
+                            ? 'text-emerald-300'
+                            : 'text-white'
+                      }
+                    >
+                      {line}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-t border-white/[0.08] bg-[#0C0D12]">
+                  {activeSandbox.stats.map((stat) => (
+                    <div key={stat.label} className="p-3.5 space-y-1 tabular-nums">
+                      <div className="font-mono text-[10px] uppercase tracking-wider text-[#8B95A7]">
+                        {stat.label}
+                      </div>
+                      <div className="font-mono text-xs font-semibold text-white truncate">
+                        {stat.value}
+                      </div>
                     </div>
                   ))}
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Verified Backend Contract Explorer */}
-      <section id="features" className="py-16 lg:py-24 px-4 sm:px-6 lg:px-8 border-b border-white/[0.09] bg-[#0C0D12]">
-        <div className="max-w-6xl mx-auto space-y-8">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-            <div className="max-w-2xl space-y-2">
-              <h2 className="font-display text-3xl font-bold text-white tracking-tight">
-                Inspect real backend contracts before deploying
-              </h2>
-              <p className="text-sm text-[#B4BDC9]">
-                Every workflow maps directly to Pydantic v2 schemas and verified FastAPI endpoints.
-              </p>
-            </div>
-            <div className="font-mono text-xs text-[#8B95A7] tabular-nums">
-              42 pytest suites · 4 Playwright specs · RBAC + AuditLog
             </div>
           </div>
+        </section>
 
-          <div className="flex flex-wrap gap-2">
-            {FEATURE_PILLARS.map((pillar) => {
-              const Icon = pillar.icon;
-              const selected = pillar.id === activePillarId;
-              return (
-                <button
-                  key={pillar.id}
-                  type="button"
-                  onClick={() => setActivePillarId(pillar.id)}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium border transition-colors duration-150 ${
-                    selected
-                      ? 'bg-white text-[#050507] border-white font-semibold'
-                      : 'bg-[#050507] text-[#B4BDC9] border-white/[0.09] hover:border-white/[0.22] hover:text-white'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{pillar.tab}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 p-6 sm:p-8 rounded-xl bg-[#050507] border border-white/[0.09]">
-            <div className="lg:col-span-6 space-y-5">
-              <h3 className="font-display text-xl sm:text-2xl font-semibold text-white">
-                {activePillar.heading}
-              </h3>
-              <p className="text-sm text-[#B4BDC9] leading-relaxed">{activePillar.summary}</p>
-              <ul className="space-y-2.5 text-xs text-[#E2E8F0]">
-                {activePillar.bullets.map((b) => (
-                  <li key={b} className="flex items-start gap-2.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#00F0FF] mt-1.5 flex-shrink-0" />
-                    <span>{b}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="lg:col-span-6 rounded-xl bg-[#0C0D12] border border-white/[0.09] overflow-hidden flex flex-col">
-              <div className="px-4 py-2.5 border-b border-white/[0.09] bg-[#14161F] flex items-center justify-between font-mono text-[11px] text-[#8B95A7]">
-                <span>{activePillar.codeTitle}</span>
-                <span>JSON Contract</span>
-              </div>
-              <pre className="p-4 text-xs font-mono text-[#E2E8F0] overflow-x-auto overscroll-contain leading-relaxed tabular-nums flex-1">
-                {activePillar.code}
-              </pre>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Architectural Comparison Table */}
-      <section id="comparison" className="py-16 lg:py-24 px-4 sm:px-6 lg:px-8 border-b border-white/[0.09]">
-        <div className="max-w-6xl mx-auto space-y-8">
-          <div className="max-w-2xl space-y-2">
-            <h2 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight">
-              Where OpsPilot fits beside Coolify &amp; Dokploy
-            </h2>
-            <p className="text-sm text-[#B4BDC9] leading-relaxed">
-              Coolify and Dokploy excel at VPS PaaS hosting with Traefik SSL and Nixpacks builds.
-              OpsPilot brings unified control-plane clarity to Kubernetes clusters, approval-gated
-              Terraform workspaces, and SRE observability correlation.
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-white/[0.09] bg-[#0C0D12] overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-white/[0.09] bg-[#14161F] font-mono text-[11px] uppercase tracking-wider text-[#8B95A7]">
-                    <th className="py-3.5 px-5">Layer</th>
-                    <th className="py-3.5 px-5">Self-Hosted PaaS (Coolify / Dokploy)</th>
-                    <th className="py-3.5 px-5 text-white">OpsPilot IDP &amp; Observability</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/[0.07]">
-                  {ARCHITECTURE_DIFF.map((row) => (
-                    <tr key={row.layer} className="hover:bg-[#14161F]/60 transition-colors">
-                      <td className="py-4 px-5 font-display font-semibold text-white whitespace-nowrap">
-                        {row.layer}
-                      </td>
-                      <td className="py-4 px-5 text-[#8B95A7] leading-relaxed">{row.paas}</td>
-                      <td className="py-4 px-5 text-[#E2E8F0] leading-relaxed">{row.opspilot}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Self-Host Quickstart & Live Sandbox */}
-      <section id="quickstart" className="py-16 lg:py-24 px-4 sm:px-6 lg:px-8 border-b border-white/[0.09] bg-[#0C0D12]">
-        <div className="max-w-5xl mx-auto space-y-8">
-          <div className="text-center max-w-2xl mx-auto space-y-2">
-            <h2 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight">
-              Self-host locally or run the interactive Sandbox Demo
-            </h2>
-            <p className="text-sm text-[#B4BDC9]">
-              Boot PostgreSQL, FastAPI, React, Prometheus, Loki, and Grafana via Docker Compose—or
-              inspect the full console immediately in your browser.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 border border-white/[0.09] rounded-xl overflow-hidden divide-y md:divide-y-0 md:divide-x divide-white/[0.09] bg-[#050507]">
-            <div className="p-6 space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-display font-semibold text-sm text-white">
-                  <Server className="w-4 h-4 text-[#00F0FF]" />
-                  <span>Docker Compose Stack</span>
-                </div>
-                <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#14161F] border border-white/[0.09] text-[#B4BDC9]">
-                  MIT Open Source
-                </span>
-              </div>
-              <div className="space-y-2">
-                <CopyBar command="git clone https://github.com/ChirayuMarathe/Ops_Pilots.git" />
-                <CopyBar command="cd Ops_Pilots && docker compose up -d --build" />
-              </div>
-              <p className="text-xs text-[#8B95A7] font-mono tabular-nums">
-                UI: localhost:3000 · API: localhost:8000/api/v1/docs · Grafana: localhost:3001
-              </p>
-            </div>
-
-            <div className="p-6 space-y-4 flex flex-col justify-between">
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 font-display font-semibold text-sm text-white">
-                  <FileText className="w-4 h-4 text-[#00F0FF]" />
-                  <span>Interactive Guided Deploy Sandbox</span>
-                </div>
-                <p className="text-xs text-[#B4BDC9] leading-relaxed">
-                  Walk through selecting a blueprint, connecting CI/CD, gating Terraform plans, and
-                  inspecting correlated stacks in{' '}
-                  <span className="font-mono text-white">/console/projects/:slug</span>.
+        {/* Vertical Split Code Contract Explorer (Image 6 Pattern) */}
+        <section id="features" className="py-16 lg:py-24 px-4 sm:px-8 border-b border-white/[0.09] bg-[#07080C]">
+          <div className="max-w-6xl mx-auto space-y-10">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div className="max-w-2xl space-y-2">
+                <h2 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight">
+                  Typed REST contracts. Open by default.
+                </h2>
+                <p className="text-sm text-[#B4BDC9] leading-relaxed">
+                  Everything in the OpsPilot console maps cleanly to documented FastAPI Pydantic v2
+                  endpoints, Alembic migrations, and MIT-licensed Docker Compose manifests.
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => handleSandboxLaunch('/console/deploy')}
-                  className="px-4 py-2 rounded-lg bg-white hover:bg-[#B4BDC9] text-[#050507] text-xs font-semibold transition-colors duration-150"
-                >
-                  Open Guided Deploy Wizard
-                </button>
-                <Link
-                  to="/login"
-                  className="px-4 py-2 rounded-lg bg-[#0C0D12] border border-white/[0.14] hover:border-white/[0.28] text-white text-xs font-medium transition-colors duration-150"
-                >
-                  Connect Remote Backend
-                </Link>
+              <a
+                href="https://github.com/ChirayuMarathe/Ops_Pilots"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0C0D12] border border-white/[0.12] hover:border-white/[0.26] text-xs font-medium text-white transition-colors self-start md:self-auto"
+              >
+                <span>View on GitHub</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </a>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 border border-white/[0.09] rounded-xl overflow-hidden bg-[#050507] divide-y lg:divide-y-0 lg:divide-x divide-white/[0.09]">
+              <div className="lg:col-span-5 divide-y divide-white/[0.08]">
+                {CONTRACT_TABS.map((item) => {
+                  const selected = item.id === activeContractId;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveContractId(item.id)}
+                      className={`w-full text-left p-5 transition-colors relative ${
+                        selected
+                          ? 'bg-[#0C0D12] text-white'
+                          : 'bg-[#050507] text-[#B4BDC9] hover:bg-[#0C0D12]/60'
+                      }`}
+                    >
+                      <div className="font-display text-sm font-semibold text-white">
+                        {item.title}
+                      </div>
+                      <p className="text-xs text-[#8B95A7] mt-1 leading-relaxed">{item.subtitle}</p>
+                      {selected && (
+                        <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#00F0FF]" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="lg:col-span-7 flex flex-col justify-between bg-[#090A0E]">
+                <div>
+                  <div className="px-5 py-3 border-b border-white/[0.08] bg-[#0C0D12] flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[#8B95A7]">
+                    <span className="text-white">{activeContract.filename}</span>
+                    <span>Pydantic v2 Schema</span>
+                  </div>
+
+                  <div className="p-5 font-mono text-xs leading-relaxed overflow-x-auto overscroll-contain tabular-nums">
+                    {activeContract.codeLines.map((line, index) => (
+                      <div key={`${activeContract.id}-${index}`} className="flex gap-5">
+                        <span className="w-5 text-right text-[#8B95A7]/50 select-none flex-shrink-0">
+                          {index + 1}
+                        </span>
+                        <span className="text-[#E2E8F0] whitespace-pre">{line}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="px-5 py-3.5 border-t border-white/[0.08] bg-[#0C0D12] font-mono text-xs text-[#00F0FF] flex items-center gap-2 overflow-x-auto">
+                  <span className="text-[#8B95A7] select-none">$</span>
+                  <span className="truncate">{activeContract.command}</span>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Hairline Footer */}
-      <footer className="py-10 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#8B95A7]">
-          <div className="flex items-center gap-2.5">
-            <div className="w-6 h-6 rounded bg-white text-[#050507] flex items-center justify-center">
-              <Terminal className="w-3.5 h-3.5" />
+        {/* 3-Card Real-Time Telemetry Showcase (Image 7 Pattern) */}
+        <section id="telemetry" className="py-16 lg:py-24 px-4 sm:px-8 border-b border-white/[0.09]">
+          <div className="max-w-6xl mx-auto space-y-10">
+            <div className="text-center max-w-2xl mx-auto space-y-2.5">
+              <h2 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight">
+                See what every container is doing.
+              </h2>
+              <p className="text-sm text-[#B4BDC9] leading-relaxed">
+                Real-time CPU, working-set memory, and Loki error streams per project—paired with SRE
+                alerts when latency or pod restarts cross your thresholds.
+              </p>
             </div>
-            <span className="font-display font-semibold text-white">OpsPilot</span>
-            <span>· MIT Open-Source Software</span>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              {/* CPU Area Spark Card */}
+              <div className="rounded-xl border border-white/[0.09] bg-[#0C0D12] p-5 flex flex-col justify-between gap-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 font-mono text-xs text-[#8B95A7]">
+                      <Cpu className="w-3.5 h-3.5 text-[#00F0FF]" />
+                      <span>CPU</span>
+                      <span className="text-[10px] text-emerald-300">· LIVE</span>
+                    </div>
+                    <div className="font-mono text-[11px] text-[#8B95A7]">job-ai-api</div>
+                  </div>
+                  <div className="text-right tabular-nums">
+                    <div className="font-display text-xl font-bold text-white">45.8%</div>
+                    <div className="font-mono text-[10px] text-[#8B95A7]">avg 24.3% · 2 vCPU</div>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <svg
+                    viewBox="0 0 320 110"
+                    className="w-full h-28 overflow-visible"
+                    aria-label="CPU utilization time series"
+                  >
+                    <defs>
+                      <linearGradient id="cpuAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#00F0FF" stopOpacity="0.24" />
+                        <stop offset="100%" stopColor="#00F0FF" stopOpacity="0.0" />
+                      </linearGradient>
+                    </defs>
+                    <line x1="0" y1="25" x2="295" y2="25" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
+                    <line x1="0" y1="58" x2="295" y2="58" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
+                    <line x1="0" y1="90" x2="295" y2="90" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
+                    <text x="300" y="28" fill="#8B95A7" fontSize="9" fontFamily="JetBrains Mono">75%</text>
+                    <text x="300" y="61" fill="#8B95A7" fontSize="9" fontFamily="JetBrains Mono">50%</text>
+                    <text x="300" y="93" fill="#8B95A7" fontSize="9" fontFamily="JetBrains Mono">25%</text>
+                    <path
+                      d="M0,74 L32,68 L64,79 L96,76 L128,83 L160,64 L192,70 L224,52 L256,68 L292,50 L292,102 L0,102 Z"
+                      fill="url(#cpuAreaGrad)"
+                    />
+                    <path
+                      d="M0,74 L32,68 L64,79 L96,76 L128,83 L160,64 L192,70 L224,52 L256,68 L292,50"
+                      fill="none"
+                      stroke="#00F0FF"
+                      strokeWidth="1.75"
+                    />
+                    <circle cx="292" cy="50" r="3.5" fill="#00F0FF" />
+                  </svg>
+                  <div className="flex justify-between font-mono text-[10px] text-[#8B95A7] tabular-nums pr-6">
+                    <span>60s</span>
+                    <span>30s</span>
+                    <span>now</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Memory Working-Set Card */}
+              <div className="rounded-xl border border-white/[0.09] bg-[#0C0D12] p-5 flex flex-col justify-between gap-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 font-mono text-xs text-[#8B95A7]">
+                      <HardDrive className="w-3.5 h-3.5 text-[#A3E635]" />
+                      <span>Working-Set RAM</span>
+                      <span className="text-[10px] text-emerald-300">· LIVE</span>
+                    </div>
+                    <div className="font-mono text-[11px] text-[#8B95A7]">job-ai-api</div>
+                  </div>
+                  <div className="text-right tabular-nums">
+                    <div className="font-display text-xl font-bold text-white">184 MB</div>
+                    <div className="font-mono text-[10px] text-[#8B95A7]">of 512 MB · 36%</div>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <svg
+                    viewBox="0 0 320 110"
+                    className="w-full h-28 overflow-visible"
+                    aria-label="Working-set memory utilization time series"
+                  >
+                    <defs>
+                      <linearGradient id="memAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#A3E635" stopOpacity="0.22" />
+                        <stop offset="100%" stopColor="#A3E635" stopOpacity="0.0" />
+                      </linearGradient>
+                    </defs>
+                    <line x1="0" y1="25" x2="295" y2="25" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
+                    <line x1="0" y1="58" x2="295" y2="58" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
+                    <line x1="0" y1="90" x2="295" y2="90" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
+                    <text x="300" y="28" fill="#8B95A7" fontSize="9" fontFamily="JetBrains Mono">512M</text>
+                    <text x="300" y="61" fill="#8B95A7" fontSize="9" fontFamily="JetBrains Mono">256M</text>
+                    <text x="300" y="93" fill="#8B95A7" fontSize="9" fontFamily="JetBrains Mono">128M</text>
+                    <path
+                      d="M0,48 L36,64 L72,62 L108,59 L144,57 L180,55 L216,52 L252,55 L292,56 L292,102 L0,102 Z"
+                      fill="url(#memAreaGrad)"
+                    />
+                    <path
+                      d="M0,48 L36,64 L72,62 L108,59 L144,57 L180,55 L216,52 L252,55 L292,56"
+                      fill="none"
+                      stroke="#A3E635"
+                      strokeWidth="1.75"
+                    />
+                    <circle cx="292" cy="56" r="3.5" fill="#A3E635" />
+                  </svg>
+                  <div className="flex justify-between font-mono text-[10px] text-[#8B95A7] tabular-nums pr-6">
+                    <span>60s</span>
+                    <span>30s</span>
+                    <span>now</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Alerts & Correlation Card */}
+              <div className="rounded-xl border border-white/[0.09] bg-[#0C0D12] p-5 flex flex-col justify-between gap-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-mono text-xs text-white font-medium">
+                    <Activity className="w-3.5 h-3.5 text-[#00F0FF]" />
+                    <span>Alerts · War Room</span>
+                  </div>
+                  <span className="font-mono text-[10px] text-[#8B95A7] tracking-wider uppercase">
+                    PROMQL · LOKI · AUDIT
+                  </span>
+                </div>
+
+                <div className="space-y-2.5 font-mono text-xs">
+                  {[
+                    { dot: 'bg-amber-400', label: 'job-ai · p95 latency > 250ms', age: 'now' },
+                    { dot: 'bg-emerald-400', label: 'postgres · SELECT 1 healthy', age: '2m' },
+                    { dot: 'bg-rose-400', label: 'worker-4f11c · CrashLoopBackOff', age: '9m' },
+                  ].map((alertRow) => (
+                    <div
+                      key={alertRow.label}
+                      className="px-3.5 py-2.5 rounded-lg bg-[#050507] border border-white/[0.08] flex items-center justify-between gap-2"
+                    >
+                      <span className="inline-flex items-center gap-2 text-white truncate">
+                        <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${alertRow.dot}`} />
+                        <span className="truncate">{alertRow.label}</span>
+                      </span>
+                      <span className="text-[11px] text-[#8B95A7] tabular-nums flex-shrink-0">
+                        {alertRow.age}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Architectural Comparison & Quickstart Band */}
+        <section id="comparison" className="py-16 lg:py-20 px-4 sm:px-8 border-b border-white/[0.09] bg-[#07080C]">
+          <div className="max-w-6xl mx-auto space-y-10">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              <div className="lg:col-span-5 space-y-3">
+                <h2 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
+                  Where OpsPilot fits beside Coolify &amp; Dokploy
+                </h2>
+                <p className="text-xs sm:text-sm text-[#B4BDC9] leading-relaxed">
+                  Coolify and Dokploy excel at VPS PaaS hosting with Traefik SSL. OpsPilot brings
+                  cross-layer trace visibility to Kubernetes clusters, approval-gated Terraform
+                  workspaces, and SRE observability correlation.
+                </p>
+
+                <div id="quickstart" className="pt-3 space-y-2.5">
+                  <CopyBar command="git clone https://github.com/ChirayuMarathe/Ops_Pilots.git" />
+                  <CopyBar command="docker compose -f docker-compose.ghcr.yml up -d" />
+                </div>
+              </div>
+
+              <div className="lg:col-span-7 rounded-xl border border-white/[0.09] bg-[#0C0D12] overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-white/[0.09] bg-[#14161F] font-mono text-[10px] uppercase tracking-wider text-[#8B95A7]">
+                        <th className="py-3 px-4">Layer</th>
+                        <th className="py-3 px-4">Self-Hosted PaaS</th>
+                        <th className="py-3 px-4 text-white">OpsPilot IDP</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.07]">
+                      {ARCHITECTURE_DIFF.map((row) => (
+                        <tr key={row.layer} className="hover:bg-[#14161F]/60 transition-colors">
+                          <td className="py-3.5 px-4 font-display font-semibold text-white whitespace-nowrap">
+                            {row.layer}
+                          </td>
+                          <td className="py-3.5 px-4 text-[#8B95A7] leading-relaxed">{row.paas}</td>
+                          <td className="py-3.5 px-4 text-[#E2E8F0] leading-relaxed">
+                            {row.opspilot}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Closing Atmospheric CTA + Subtle Dotted Wordmark (Image 8 Pattern) */}
+        <section className="pt-20 pb-12 px-4 sm:px-8 border-b border-white/[0.09] overflow-hidden">
+          <div className="max-w-3xl mx-auto text-center space-y-5 relative z-10">
+            <h2 className="font-display text-3xl sm:text-5xl font-bold text-white tracking-tight leading-[1.06]">
+              Own Your Control Plane with OpsPilot
+            </h2>
+            <p className="text-sm text-[#B4BDC9] max-w-xl mx-auto leading-relaxed">
+              Test every dashboard, Kubernetes workload, Terraform approval gate, and vault reveal in
+              the browser sandbox—or pull the v0.1.0 GHCR containers onto your own cluster.
+            </p>
+            <div className="pt-1 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => handleSandboxLaunch('/console')}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-white hover:bg-[#B4BDC9] text-[#050507] text-xs font-semibold transition-all duration-150 active:scale-[0.98]"
+              >
+                <span>Open Live Console</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <a
+                href="https://github.com/ChirayuMarathe/Ops_Pilots/releases/tag/v0.1.0"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0C0D12] border border-white/[0.14] hover:border-white/[0.28] text-white text-xs font-medium transition-colors"
+              >
+                <span>Release v0.1.0</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </a>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5 font-mono">
-            <button
-              type="button"
-              onClick={() => handleSandboxLaunch('/console/deploy')}
-              className="text-[#B4BDC9] hover:text-white transition-colors"
-            >
-              Guided Deploy
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSandboxLaunch('/console')}
-              className="text-[#B4BDC9] hover:text-white transition-colors"
-            >
-              Sandbox Console
-            </button>
-            <Link to="/login" className="hover:text-white transition-colors">
-              Sign In
-            </Link>
-            <a
-              href="https://github.com/ChirayuMarathe/Ops_Pilots"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-white transition-colors inline-flex items-center gap-1"
-            >
-              <Github className="w-3.5 h-3.5" />
-              <span>GitHub</span>
-              <ArrowUpRight className="w-3 h-3" />
-            </a>
+          {/* Subtle SVG Dot-Matrix Wordmark Motif */}
+          <div
+            aria-hidden="true"
+            className="mt-10 select-none pointer-events-none max-w-5xl mx-auto overflow-hidden"
+          >
+            <svg viewBox="0 0 900 165" className="w-full h-auto opacity-45">
+              <defs>
+                <pattern
+                  id="opspilotDotWordmark"
+                  width="6"
+                  height="6"
+                  patternUnits="userSpaceOnUse"
+                >
+                  <circle cx="2" cy="2" r="1.25" fill="rgba(255,255,255,0.5)" />
+                </pattern>
+              </defs>
+              <text
+                x="50%"
+                y="138"
+                textAnchor="middle"
+                fontFamily="Archivo, IBM Plex Sans, sans-serif"
+                fontWeight="700"
+                fontSize="148"
+                letterSpacing="-5"
+                fill="url(#opspilotDotWordmark)"
+              >
+                OpsPilot
+              </text>
+            </svg>
           </div>
-        </div>
-      </footer>
+        </section>
+
+        {/* Minimal Footer */}
+        <footer className="py-8 px-4 sm:px-8">
+          <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#8B95A7]">
+            <div className="flex items-center gap-2.5">
+              <div className="w-6 h-6 rounded bg-white text-[#050507] flex items-center justify-center">
+                <Terminal className="w-3.5 h-3.5" />
+              </div>
+              <span className="font-display font-semibold text-white">OpsPilot</span>
+              <span>· MIT Open-Source Software</span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-5 font-mono">
+              <button
+                type="button"
+                onClick={() => handleSandboxLaunch('/console/deploy')}
+                className="text-[#B4BDC9] hover:text-white transition-colors"
+              >
+                Guided Deploy
+              </button>
+              <a
+                href="https://ops-pilots-anuz.vercel.app/api/v1/docs"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-white transition-colors"
+              >
+                API Docs
+              </a>
+              <Link to="/login" className="hover:text-white transition-colors">
+                Sign In
+              </Link>
+              <a
+                href="https://github.com/ChirayuMarathe/Ops_Pilots/issues"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-white transition-colors"
+              >
+                Good First Issues
+              </a>
+              <a
+                href="https://github.com/ChirayuMarathe/Ops_Pilots"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-white transition-colors inline-flex items-center gap-1"
+              >
+                <Github className="w-3.5 h-3.5" />
+                <span>GitHub</span>
+                <ArrowUpRight className="w-3 h-3" />
+              </a>
+            </div>
+          </div>
+        </footer>
+      </div>
     </div>
   );
 };
