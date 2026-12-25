@@ -22,6 +22,14 @@ export const Register = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+
+    if (backendHealth?.status === 'unconfigured') {
+      setError(
+        'No remote backend is connected on this Vercel preview (VITE_API_URL is unset). Explore the Interactive Sandbox Demo above or self-host FastAPI via docker compose.'
+      );
+      return;
+    }
+
     setLoading(true);
 
     try {

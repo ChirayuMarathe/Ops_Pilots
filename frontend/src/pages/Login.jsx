@@ -20,6 +20,14 @@ export const Login = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+
+    if (backendHealth?.status === 'unconfigured') {
+      setError(
+        'No remote backend is connected on this Vercel preview (VITE_API_URL is unset). Launch Interactive Sandbox Demo below or point VITE_API_URL to a self-hosted FastAPI instance.'
+      );
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -87,6 +95,15 @@ export const Login = () => {
                   <RefreshCw className="w-3.5 h-3.5" />
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={handleSandboxDemo}
+                disabled={loading}
+                className="w-full py-2 px-3 rounded-lg bg-white text-[#050507] hover:bg-[#B4BDC9] font-semibold transition-colors text-[11px] flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                <Play className="w-3 h-3" />
+                <span>Launch Interactive Sandbox Demo Instead</span>
+              </button>
             </div>
           )}
 
