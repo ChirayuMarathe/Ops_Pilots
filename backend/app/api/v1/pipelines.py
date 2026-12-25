@@ -107,6 +107,7 @@ async def trigger_pipeline(
     next_run_number = (last_run.run_number + 1) if last_run else 1
 
     html_url = None
+    github_run_id = None
     if integration and project.repository_url:
         try:
             cleaned_url = project.repository_url.rstrip("/").replace(".git", "")
@@ -123,6 +124,17 @@ async def trigger_pipeline(
                     inputs=trigger_in.inputs,
                 )
                 html_url = f"https://github.com/{owner}/{repo}/actions"
+                resolved = await GitHubService.resolve_latest_workflow_run(
+                    token=integration.access_token,
+                    owner=owner,
+                    repo=repo,
+                    workflow_id=workflow_target,
+                    branch=trigger_in.branch,
+                )
+                if resolved and resolved.get("id"):
+                    github_run_id = str(resolved["id"])
+                    if resolved.get("html_url"):
+                        html_url = resolved["html_url"]
         except Exception as e:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
@@ -143,6 +155,7 @@ async def trigger_pipeline(
 
     run = PipelineRun(
         pipeline_id=pipeline.id,
+        github_run_id=github_run_id,
         run_number=next_run_number,
         status="in_progress",
         conclusion=None,
@@ -217,26 +230,48 @@ async def sync_pipeline_run(
         .first()
     )
 
-    if integration and project.repository_url and run.github_run_id:
+    if integration and project.repository_url:
         cleaned_url = project.repository_url.rstrip("/").replace(".git", "")
         parts = cleaned_url.split("/")
         if len(parts) >= 2:
             owner, repo = parts[-2], parts[-1]
-            jobs = await GitHubService.get_workflow_run_jobs(
-                token=integration.access_token,
-                owner=owner,
-                repo=repo,
-                run_id=run.github_run_id,
-            )
-            if jobs:
-                run.stages_data = jobs
-                if all(j.get("status") == "completed" and j.get("conclusion") == "success" for j in jobs):
-                    run.status = "completed"
-                    run.conclusion = "success"
-                elif any(j.get("conclusion") == "failure" for j in jobs):
-                    run.status = "completed"
-                    run.conclusion = "failure"
-                db.commit()
-                db.refresh(run)
+            if not run.github_run_id:
+                workflow_target = pipeline.workflow_id or pipeline.workflow_file
+                resolved = await GitHubService.resolve_latest_workflow_run(
+                    token=integration.access_token,
+                    owner=owner,
+                    repo=repo,
+                    workflow_id=workflow_target,
+                    branch=run.branch,
+                )
+                if resolved and resolved.get("id"):
+                    run.github_run_id = str(resolved["id"])
+                    if resolved.get("html_url"):
+                        run.html_url = resolved["html_url"]
+
+            if run.github_run_id:
+                jobs = await GitHubService.get_workflow_run_jobs(
+                    token=integration.access_token,
+                    owner=owner,
+                    repo=repo,
+                    run_id=run.github_run_id,
+                )
+                if jobs:
+                    run.stages_data = jobs
+                    total_job_duration = sum(
+                        j.get("duration_seconds") or 0 for j in jobs
+                    )
+                    if total_job_duration > 0:
+                        run.duration_seconds = total_job_duration
+                    if all(j.get("status") == "completed" and j.get("conclusion") == "success" for j in jobs):
+                        run.status = "completed"
+                        run.conclusion = "success"
+                        run.completed_at = datetime.now(timezone.utc)
+                    elif any(j.get("conclusion") == "failure" for j in jobs):
+                        run.status = "completed"
+                        run.conclusion = "failure"
+                        run.completed_at = datetime.now(timezone.utc)
+            db.commit()
+            db.refresh(run)
 
     return run

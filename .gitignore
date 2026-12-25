@@ -54,6 +54,8 @@ kubeconfig*
 *.tfstate.*
 .terraform/
 .terraform.lock.hcl
+terraform_workspaces/*
+!terraform_workspaces/.gitignore
 
 # IDE & OS
 .vscode/

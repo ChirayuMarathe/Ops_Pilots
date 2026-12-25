@@ -6,11 +6,27 @@ Built for both individual student builders learning full-stack DevOps workflows 
 
 ---
 
+## Visual Walkthrough
+
+### 1. Interactive 5-Layer Control-Plane Workbench
+![OpsPilot Interactive 5-Layer Control-Plane Workbench](docs/screenshots/landing-workbench.png)
+*Public landing workbench inspecting real endpoint contracts across Git push webhooks, CI pipelines, Docker/K8s runtimes, PromQL/Loki telemetry, and incident governance—switching transparently between healthy live and degraded offline boundaries.*
+
+### 2. Control-Plane Overview & Subsystem Readiness Matrix
+![OpsPilot Control-Plane Overview Dashboard](docs/screenshots/dashboard-overview.png)
+*Hairline 4-column telemetry summary paired with project service cards, observed Uptime Kuma-style session probe heartbeat strips (`online`, `offline`, `missing`), and the immutable `AuditLog` feed.*
+
+### 3. Cross-Layer Per-Project Trace & Rolling Time-Series Charts
+![OpsPilot Cross-Layer Per-Project Trace Inspector](docs/screenshots/project-trace.png)
+*Unified `/console/projects/:slug` inspector correlating CI runs, containers, K8s pods, Terraform workspaces, incidents, environment-scoped masked secrets, and PromQL `query_range` curves.*
+
+---
+
 ## Verified Platform Architecture at a Glance
 
-- **15** SQLAlchemy relational models (`users`, `teams`, `projects`, `integrations`, `pipelines`, `pipeline_runs`, `clusters`, `deployments`, `terraform_workspaces`, `terraform_runs`, `alerts`, `incidents`, `secrets`, `vulnerability_scans`, `audit_logs`)
-- **69** REST API endpoint paths (**79** OpenAPI operations across **13** FastAPI routers)
-- **36** automated integration, security, transport, and governance tests (`pytest`)
+- **15** SQLAlchemy relational models managed with **Alembic** migrations (`users`, `teams`, `projects`, `integrations`, `pipelines`, `pipeline_runs`, `clusters`, `deployments`, `terraform_workspaces`, `terraform_runs`, `alerts`, `incidents`, `secrets`, `vulnerability_scans`, `audit_logs`)
+- **71** REST API endpoint paths (**81** OpenAPI operations across **13** FastAPI routers + Prometheus `/metrics` endpoint)
+- **42** automated backend integration, migration, security, transport, and governance tests (`pytest`) + **4** Playwright browser E2E specs (`test:e2e`)
 - **Zero fabricated telemetry**: offline daemons (`Docker`, `Kubernetes`, `Prometheus`, `Loki`, `Terraform`, `Trivy`) report explicit `"offline"` or `"missing"` states with remediation hints
 
 ---
@@ -40,9 +56,9 @@ flowchart LR
 
 1. **Register a Service (`/console/projects`)**: Create an application project (e.g., `job-ai`) with repository URL and default branch. Open `/console/projects/:slug` (`ProjectDetail`) to inspect all correlated pipelines, containers, pods, Terraform stacks, incidents, and Loki logs on one page.
 2. **Connect GitHub & Dispatch Pipelines (`/console/integrations`, `/console/pipelines`)**: Connect a PAT (`repo`, `workflow`), configure signed `X-Hub-Signature-256` webhooks, and inspect stage-by-stage runs.
-3. **Inspect Docker & Kubernetes (`/console/infrastructure/containers`, `/console/infrastructure/kubernetes`)**: View working-set container memory (subtracting `inactive_file` page cache), stream container/pod logs, inspect `CrashLoopBackOff` / waiting reasons, scale replicas, or trigger rolling restarts.
-4. **Provision Safely with Terraform (`/console/infrastructure/terraform`)**: Generate plans (`+ add / ~ change / - destroy`), approve the diff gate, apply/destroy safely, and inspect active state resources.
-5. **Observe Metrics, Logs, Incidents & Vault (`/console/observability/*`, `/console/incidents`, `/console/security`)**: Run PromQL/LogQL queries, triage incidents with automatic PromQL/LogQL evidence attachment, manage encrypted secrets, and run Trivy image scans.
+3. **Inspect Docker & Kubernetes (`/console/infrastructure/containers`, `/console/infrastructure/kubernetes`)**: View working-set container memory (subtracting `inactive_file` / cgroup v1 `cache` page cache), stream container/pod logs, inspect `CrashLoopBackOff` / waiting reasons, scale replicas, or trigger rolling restarts.
+4. **Provision Safely with Terraform (`/console/infrastructure/terraform`)**: Generate locked binary plans (`-out=tfplan` parsed into `+ add / ~ change / - destroy`), approve the diff gate, apply/destroy safely (stale `tfplan` artifacts invalidate on HCL edits), and inspect active state resources.
+5. **Observe Metrics, Logs, Incidents & Vault (`/console/observability/*`, `/console/incidents`, `/console/security`)**: Run PromQL `query_range` charts & LogQL queries, triage incidents with automatic PromQL/LogQL evidence attachment, manage encrypted `.env` vaults, and run Trivy image scans.
 
 ---
 
@@ -51,29 +67,39 @@ flowchart LR
 ```text
 Github_Monitoring/
 ├── backend/
+│   ├── alembic/             # Schema migrations (initial_schema covering 15 ORM tables)
+│   ├── alembic.ini
 │   ├── app/
-│   │   ├── api/v1/          # 13 domain routers (69 paths / 79 OpenAPI operations)
+│   │   ├── api/v1/          # 13 domain routers (71 paths / 81 OpenAPI operations)
 │   │   ├── api/deps.py      # Auth + get_writer_user RBAC dependency
 │   │   ├── core/            # config.py (CORS_ORIGIN_REGEX), database.py, governance.py, security.py
 │   │   ├── models/          # 15 SQLAlchemy ORM models
 │   │   ├── schemas/         # Pydantic v2 contracts
 │   │   └── services/        # Docker, K8s, Prometheus, Loki, Terraform, Security, Incident, Readiness
-│   ├── tests/               # 36 pytest integration, security, and governance tests
-│   ├── Dockerfile
+│   ├── tests/               # 42 pytest integration, migration, security, and governance tests
+│   ├── Dockerfile           # Python 3.13-slim + Terraform CLI + Trivy CLI
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
 │   │   ├── assets/fonts/    # Self-hosted variable WOFF2 fonts (Archivo, IBM Plex Sans, JetBrains Mono)
 │   │   ├── components/
-│   │   │   ├── ui/          # ModalDialog (<dialog>), ConfirmDialog, StatusPill, TabPanel, CodeBlock, MetricTile, WorkflowExplainer
+│   │   │   ├── ui/          # ModalDialog (<dialog>), ConfirmDialog, StatusPill, TabPanel, CodeBlock, MetricTile, WorkflowExplainer, TimeSeriesChart, HeartbeatStrip, CommandPalette
 │   │   │   └── ...          # Responsive Layout, Navbar, Sidebar
 │   │   ├── context/         # Event-driven AuthContext (live HTTP or Sandbox Demo)
-│   │   ├── pages/           # Landing, Login, Register, Dashboard, Projects, ProjectDetail, Pipelines, PipelineDetail, Integrations, Containers, Kubernetes, Terraform, Metrics, Dashboards, Logs, Incidents, Security
+│   │   ├── pages/           # Landing, Login, Register, Dashboard, DeployWorkflow, Projects, ProjectDetail, Pipelines, PipelineDetail, Integrations, Containers, Kubernetes, Terraform, Metrics, Dashboards, Logs, Incidents, Security
 │   │   └── services/        # transport.js, sandboxAdapter.js, api.js
+│   ├── tests/e2e/           # Playwright browser smoke & 320px/1440px responsive suite
+│   ├── Dockerfile           # Multi-stage Vite build + nginx SPA server
 │   ├── vercel.json          # SPA rewrite rules for Vercel static deployment
 │   └── vite.config.js
-├── .github/workflows/ci.yml # Automated pytest + Vite build CI
-├── docker-compose.yml       # Postgres, Backend, Frontend, Prometheus, Loki, Grafana
+├── infra/monitoring/
+│   └── prometheus.yml       # Default self-scrape config for backend:8000/metrics
+├── .github/workflows/
+│   ├── ci.yml               # Automated pytest + Vite build CI
+│   └── release.yml          # Tagged GHCR image push + GitHub Release notes
+├── docker-compose.yml       # Postgres, Backend, Frontend, Prometheus, Loki, Grafana (local build)
+├── docker-compose.ghcr.yml  # Prebuilt GHCR image quickstart (no local Docker build required)
+├── docker-compose.docker-sock.yml # Opt-in host Docker socket mount override
 ├── DESIGN.md                # Visual specification (Stark Black / Pure White / Electric Neon)
 ├── PRODUCT.md               # Domain architecture & UX scope
 ├── CONTRIBUTING.md          # Local development & PR guidelines
@@ -86,22 +112,39 @@ Github_Monitoring/
 
 ## 4. Quick Start Options
 
-### Option 1: Docker Compose Stack (Full Platform + Observability)
+### Option 1A: Docker Compose with Prebuilt GHCR Images (Fastest Self-Host)
+
+Pull the published multi-arch images from GitHub Container Registry without building containers locally:
+
+```bash
+git clone https://github.com/ChirayuMarathe/Ops_Pilots.git
+cd Ops_Pilots
+docker compose -f docker-compose.ghcr.yml up -d
+
+# Optional: mount host Docker socket so container inspection is enabled
+docker compose -f docker-compose.ghcr.yml -f docker-compose.docker-sock.yml up -d
+```
+
+### Option 1B: Docker Compose Built from Local Source
 
 ```bash
 git clone https://github.com/ChirayuMarathe/Ops_Pilots.git
 cd Ops_Pilots
 docker compose up -d --build
+
+# Optional: mount host Docker socket so container inspection is enabled
+docker compose -f docker-compose.yml -f docker-compose.docker-sock.yml up -d --build
 ```
 
 Services started:
 - **OpsPilot Console**: http://localhost:3000
 - **FastAPI Swagger Docs**: http://localhost:8000/api/v1/docs
-- **Prometheus**: http://localhost:9090
+- **FastAPI Prometheus Telemetry**: http://localhost:8000/metrics
+- **Prometheus**: http://localhost:9090 (pre-configured via `infra/monitoring/prometheus.yml`)
 - **Loki**: http://localhost:3100
 - **Grafana**: http://localhost:3001
 
-### Option 2: Local Development (Backend + Frontend)
+### Option 2: Local Development (Backend + Frontend + Alembic Migrations)
 
 ```bash
 # 1. Backend
@@ -110,6 +153,7 @@ python -m venv venv
 # Windows PowerShell: .\venv\Scripts\Activate.ps1
 # macOS / Linux:      source venv/bin/activate
 pip install -r requirements.txt
+alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 
 # 2. Frontend (separate terminal)
@@ -129,11 +173,12 @@ npm run dev
 ## 5. Running Verification Suites
 
 ```bash
-# Backend integration, RBAC, encryption, and readiness tests (36 tests)
+# Backend integration, Alembic migration, RBAC, encryption, and readiness tests (42 tests)
 backend\venv\Scripts\pytest -v backend/tests
 
-# Frontend production build (Vite)
+# Frontend production build (Vite) & Playwright E2E smoke tests (1440px & 320px)
 npm --prefix frontend run build
+npm --prefix frontend run test:e2e
 ```
 
 ---

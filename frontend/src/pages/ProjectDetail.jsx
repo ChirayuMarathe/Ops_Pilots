@@ -7,6 +7,7 @@ import {
   TabPanel,
   CodeBlock,
   WorkflowExplainer,
+  TimeSeriesChart,
 } from '../components/ui';
 import {
   ArrowLeft,
@@ -61,9 +62,33 @@ export const ProjectDetail = () => {
   const [incidents, setIncidents] = useState([]);
   const [logsResult, setLogsResult] = useState(null);
   const [monitoringOverview, setMonitoringOverview] = useState(null);
+  const [rangeSeries, setRangeSeries] = useState([]);
+  const [rangeWindow, setRangeWindow] = useState('1h');
   const [selectedEnv, setSelectedEnv] = useState('production');
   const [envSecrets, setEnvSecrets] = useState([]);
   const [webhookCopied, setWebhookCopied] = useState(false);
+
+  const loadRangeSeries = async (windowId = rangeWindow) => {
+    const windowMap = {
+      '15m': { seconds: 900, step: '15s' },
+      '1h': { seconds: 3600, step: '60s' },
+      '6h': { seconds: 21600, step: '300s' },
+      '24h': { seconds: 86400, step: '900s' },
+    };
+    const cfg = windowMap[windowId] || windowMap['1h'];
+    const endSec = Math.floor(Date.now() / 1000);
+    try {
+      const res = await api.post('/monitoring/query_range', {
+        query: 'rate(http_requests_total[5m])',
+        start: endSec - cfg.seconds,
+        end: endSec,
+        step: cfg.step,
+      });
+      setRangeSeries(res.data?.series || []);
+    } catch {
+      setRangeSeries([]);
+    }
+  };
 
   const loadTrace = async (targetEnv = selectedEnv) => {
     try {
@@ -102,6 +127,7 @@ export const ProjectDetail = () => {
         api.get(`/logs/query?query=${encodeURIComponent(`{service=~"${found.slug}.*"}`)}&limit=25`).catch(() => ({ data: null })),
         api.get(`/security/secrets?environment=${encodeURIComponent(targetEnv)}`).catch(() => ({ data: [] })),
       ]);
+      await loadRangeSeries(rangeWindow);
 
       const projectPipes = (pipeRes.data || []).filter((p) => p.project_id === found.id);
       setPipelines(projectPipes);
@@ -651,6 +677,38 @@ export const ProjectDetail = () => {
                 </div>
               </div>
             )}
+
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-mono text-[#8B95A7]">
+                  Rolling Request Rate ({project.slug})
+                </span>
+                <div className="inline-flex rounded-lg bg-[#050507] border border-white/10 p-0.5">
+                  {['15m', '1h', '6h', '24h'].map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => {
+                        setRangeWindow(w);
+                        loadRangeSeries(w);
+                      }}
+                      className={`px-2 py-0.5 rounded text-[11px] font-mono transition-colors ${
+                        rangeWindow === w
+                          ? 'bg-white text-[#050507] font-semibold'
+                          : 'text-[#8B95A7] hover:text-white'
+                      }`}
+                    >
+                      {w}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <TimeSeriesChart
+                series={rangeSeries}
+                unit=" rps"
+                emptyMessage="Prometheus offline: rolling metric series will populate once Prometheus scrapes the target workload."
+              />
+            </div>
 
             {logsFormatted ? (
               <CodeBlock

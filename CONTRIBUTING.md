@@ -11,6 +11,7 @@ python -m venv venv
 # Windows PowerShell: .\venv\Scripts\Activate.ps1
 # macOS / Linux:      source venv/bin/activate
 pip install -r requirements.txt
+alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -33,11 +34,12 @@ If running only the frontend (for example, static preview deployment), click **L
 Run both suites locally:
 
 ```bash
-# Backend integration & governance suite
+# Backend integration, migration & governance suite
 pytest -v backend/tests
 
-# Frontend production bundle
+# Frontend production bundle & Playwright browser smoke tests
 npm --prefix frontend run build
+npm --prefix frontend run test:e2e
 ```
 
 All PRs run automatically via [`.github/workflows/ci.yml`](.github/workflows/ci.yml).

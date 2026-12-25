@@ -1092,7 +1092,7 @@ export const Landing = () => {
               </p>
             </div>
             <div className="font-mono text-xs text-[#8B95A7] tabular-nums">
-              37 pytest suites · RBAC + AuditLog · FastAPI v1
+              42 pytest suites · 4 Playwright specs · RBAC + AuditLog
             </div>
           </div>
 
