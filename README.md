@@ -100,6 +100,7 @@ Github_Monitoring/
 ├── docker-compose.yml       # Postgres, Backend, Frontend, Prometheus, Loki, Grafana (local build)
 ├── docker-compose.ghcr.yml  # Prebuilt GHCR image quickstart (no local Docker build required)
 ├── docker-compose.docker-sock.yml # Opt-in host Docker socket mount override
+├── vercel.json              # Root fallback SPA build configuration targeting frontend/dist
 ├── DESIGN.md                # Visual specification (Stark Black / Pure White / Electric Neon)
 ├── PRODUCT.md               # Domain architecture & UX scope
 ├── CONTRIBUTING.md          # Local development & PR guidelines
@@ -164,7 +165,7 @@ npm run dev
 
 ### Option 3: Static Frontend Preview (Vercel + Sandbox Demo)
 
-1. Deploy the `frontend/` directory to Vercel (`frontend/vercel.json` handles SPA routing for deep console links).
+1. Import the repository into Vercel with **Root Directory** set to `frontend` and **Framework Preset** set to `Vite` (do **not** set Root Directory to `backend` or Framework to `FastAPI`—FastAPI requires Docker/VPS hosting rather than Vercel serverless functions; [`frontend/vercel.json`](frontend/vercel.json) handles SPA routing for deep console links, and root [`vercel.json`](vercel.json) guards root-directory imports).
 2. Set `VITE_API_URL` in Vercel environment variables if linking a self-hosted FastAPI instance (backend `CORS_ORIGIN_REGEX` matches `https://*.vercel.app`).
 3. Without a remote backend configured, open `/login` or click **Try Interactive Sandbox Demo** on the home page to explore projects, CI/CD, Terraform approval gates, incidents, and vault workflows cleanly in the browser.
 
