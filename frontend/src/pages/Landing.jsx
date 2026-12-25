@@ -114,7 +114,7 @@ const WORKBENCH_LAYERS = [
     states: {
       live: {
         status: 'passed',
-        summary: 'Checkout, pytest (42 integration & unit tests), container build, and Trivy scan passed.',
+        summary: 'Checkout, pytest (43 integration & unit tests), container build, and Trivy scan passed.',
         payload: `{
   "run_number": 42,
   "workflow_file": ".github/workflows/deploy.yml",
@@ -789,7 +789,7 @@ export const Landing = () => {
                 {activeConsoleTab === 'pipelines' && (
                   <div className="space-y-2.5 font-mono text-xs">
                     {[
-                      { stage: 'Run Tests (pytest -v)', detail: '42 tests verified', status: 'passed' },
+                      { stage: 'Run Tests (pytest -v)', detail: '43 tests verified', status: 'passed' },
                       { stage: 'Build Container Image', detail: 'ghcr.io/opspilot/job-ai:v1.4.0', status: 'passed' },
                       { stage: 'Security Scan (Trivy)', detail: 'CVE report + scan_source tracked', status: 'passed' },
                       { stage: 'Kubernetes Rollout', detail: 'ns/production · 3/3 pods ready', status: 'passed' },

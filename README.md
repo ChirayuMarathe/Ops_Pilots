@@ -26,7 +26,7 @@ Built for both individual student builders learning full-stack DevOps workflows 
 
 - **15** SQLAlchemy relational models managed with **Alembic** migrations (`users`, `teams`, `projects`, `integrations`, `pipelines`, `pipeline_runs`, `clusters`, `deployments`, `terraform_workspaces`, `terraform_runs`, `alerts`, `incidents`, `secrets`, `vulnerability_scans`, `audit_logs`)
 - **71** REST API endpoint paths (**81** OpenAPI operations across **13** FastAPI routers + Prometheus `/metrics` endpoint)
-- **42** automated backend integration, migration, security, transport, and governance tests (`pytest`) + **4** Playwright browser E2E specs (`test:e2e`)
+- **43** automated backend integration, migration, security, transport, and governance tests (`pytest`) + **4** Playwright browser E2E specs (`test:e2e`)
 - **Zero fabricated telemetry**: offline daemons (`Docker`, `Kubernetes`, `Prometheus`, `Loki`, `Terraform`, `Trivy`) report explicit `"offline"` or `"missing"` states with remediation hints
 
 ---
@@ -174,7 +174,7 @@ npm run dev
 ## 5. Running Verification Suites
 
 ```bash
-# Backend integration, Alembic migration, RBAC, encryption, and readiness tests (42 tests)
+# Backend integration, Alembic migration, RBAC, encryption, and readiness tests (43 tests)
 backend\venv\Scripts\pytest -v backend/tests
 
 # Frontend production build (Vite) & Playwright E2E smoke tests (1440px & 320px)

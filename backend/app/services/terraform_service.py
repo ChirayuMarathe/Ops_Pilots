@@ -2,6 +2,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException, status
@@ -9,8 +10,15 @@ from fastapi import HTTPException, status
 from app.schemas.terraform import TerraformActionResponse, TerraformPlanResponse, TerraformStateResource
 
 
+def _default_workspaces_dir() -> str:
+    """Use /tmp on read-only serverless hosts like Vercel; keep repo directory locally."""
+    if os.environ.get("VERCEL"):
+        return os.path.join(tempfile.gettempdir(), "opspilot_terraform_workspaces")
+    return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "terraform_workspaces"))
+
+
 class TerraformService:
-    BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "terraform_workspaces"))
+    BASE_DIR = _default_workspaces_dir()
 
     @classmethod
     def get_workspace_dir(cls, workspace_id: str) -> str:

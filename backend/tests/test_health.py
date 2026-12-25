@@ -34,3 +34,22 @@ def test_prometheus_metrics_endpoint(client):
     assert "text/plain" in response.headers.get("content-type", "")
     assert "http_request" in response.text
 
+
+def test_settings_database_url_normalization_and_vercel_fallback(monkeypatch):
+    from app.core.config import Settings, _default_database_url
+
+    assert Settings.normalize_database_url("postgres://user:pass@host:5432/db") == "postgresql://user:pass@host:5432/db"
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("POSTGRES_URL", raising=False)
+    monkeypatch.delenv("POSTGRES_PRISMA_URL", raising=False)
+    monkeypatch.delenv("NEON_DATABASE_URL", raising=False)
+    monkeypatch.setenv("VERCEL", "1")
+    fallback_url = _default_database_url()
+    assert fallback_url.startswith("sqlite:///")
+    assert fallback_url.endswith("/opspilot.db")
+
+    monkeypatch.setenv("POSTGRES_URL", "postgres://neon_user:secret@ep-1.aws.neon.tech/neondb?sslmode=require")
+    assert _default_database_url().startswith("postgresql://")
+    assert Settings.normalize_database_url(_default_database_url()).startswith("postgresql://")
+
